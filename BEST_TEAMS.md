@@ -68,6 +68,21 @@
 | **BACK** | **HL `1840`** | **[Opera Holder] Repellista** *(Rouge)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | Opéra (`+400% ATQ` & `-80% DÉF`) + boucliers Runda |
 | **BACK** | `1820` | **[Golden Carp] Ju** *(SSR Vert)* | **El (Âme 15)** | Rés. Mag. / Rés. Phys. | Shred `-80%` Rés. Verte + `+160% ATQ` |
 
+### 1.4 Zigena — Jaune (`uwb_zygaena_light` · `3 FRONT / 2 BACK` · Dispel 5/5 + Brise-Barrière)
+- **Compo #1 (5× Maxés `LB 21` · `Domination 8` · Survie blindée)** : **`12.23 T` simulé** *(ou variante offensive **`13.06 T`** avec `Cha 2★` s'il survit 90s)*
+- **Vaisseau** : **Vigilantia (`Niv. 16 · Comp. 3/5`)**
+
+| Pos. | Shinsu | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé |
+| :---: | :---: | :--- | :--- | :--- | :--- |
+| **FRONT** | **HL `1840`** | **[Noble Swordsman] White** *(SSR+ · CàC)* | **Asura** `+20` | **Dégâts Crit / Perçage Phys.** | **Carry principal (`~95%` DPS)** + **Brise-Barrière** + `4` Vies d'invulnérabilité (`590 G` ATQ = impossible de lui voler Hwaryun) |
+| **FRONT** | **HL `1840`** | **[Family Head] Khun Edahn** *(EX · Core Boss +1)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | Tank immortel (`1` dégât subi) + **`-100% ATQ / -100% DÉF / -50 Vélocité`** + **aura Capelinel FRONT** + **`+1` Domination (`8`)** |
+| **FRONT** | `1824` | **[Red-Haired Witch] Hwaryun** *(SSR+)* | **Runda** `+20` | Rés. Mag. / Rés. Phys. | `5 Hit Barriers` d'équipe + `-60% ATQ/DÉF` + *Destined Fate* (`+200% ATQ`, `+40% Crit`, `+80% Crit DMG`, `Immunité CC`) sur White |
+| **BACK** | `1820` | **[Guide of Spirits] Albelda** *(SSR+)* | **Rafflesia** `+20` *(ou `Capelinel +20`)* | Rés. Mag. / Rés. Phys. | **`-100% Résistance Jaune`** (100% actif sur White !) + `-200% DÉF` + `-100 Vélocité` + `-400 EP` |
+| **BACK** | **HL `1840`** | **[Regular] Hugo** *(XSR+ · CàC)* | **Runda (Âme 23)** | **Dégâts Crit / Perçage Phys.** | **Purge les Invincibilités (5/5)** + vol `-40% ATQ/DÉF` permanent + boucliers Runda 23 *(ou en FRONT `Capelinel` à la place d'Edahn)* |
+
+> [!TIP]
+> **Variante offensive `[First Man] Cha` (`2★ Vertes · EE 30` → `13.06 T` simulé · `Dom 7`)** : mettre **`Cha`** en FRONT à la place de `Khun Edahn EX` (**`HL 1840`**, `Capelinel +20`, `Dégâts Crit / Perçage Phys.`) — son drain **`-150 EP/coup`** bloque l'Ultime de Zigena, à garder si à `2★` il ne meurt pas avant les 90s.
+
 ---
 
 ## 2. Lune (`Lune · Zénith`)

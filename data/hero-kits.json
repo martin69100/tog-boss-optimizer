@@ -9041,7 +9041,7 @@
     "621": {
       "name": "[Luxury] Hugo",
       "rangeType": "NEAR",
-      "removesInvincibility": false,
+      "removesInvincibility": true,
       "destroysBarrier": false,
       "recommendedSet": "asura",
       "recommendedSlot4": "critBonusRating",
@@ -9066,23 +9066,52 @@
           "hits": 2,
           "epGain": 120,
           "castTime": 0.75,
-          "cooldown": 8.5
+          "cooldown": 8.5,
+          "bossDebuff": {
+            "duration": 999,
+            "stats": {
+              "attackRating": -0.4,
+              "defenseRating": -0.4
+            }
+          },
+          "selfBuff": {
+            "duration": 999,
+            "stats": {
+              "attackRating": 1,
+              "defenseRating": 1
+            }
+          }
         },
         "active2": {
           "name": "Transcendence Skill! Elusha",
-          "attackRate": 10,
-          "hits": 1,
+          "attackRate": 40,
+          "hits": 2,
           "epGain": 120,
           "castTime": 0.75,
           "cooldown": 9.5
         },
         "ultimate": {
           "name": "Ignition! Black Mandarin",
-          "attackRate": 7,
-          "hits": 1,
+          "attackRate": 28,
+          "hits": 4,
           "castTime": 1.2,
           "epCost": 1000,
-          "perfectAccuracy": true
+          "perfectAccuracy": true,
+          "removesInvincibility": true,
+          "bossDebuff": {
+            "duration": 15,
+            "stats": {
+              "attackRating": -0.5,
+              "defenseRating": -0.5
+            }
+          },
+          "selfBuff": {
+            "duration": 12,
+            "stats": {
+              "haste": 50,
+              "attackRating": 0.5
+            }
+          }
         },
         "passive": {
           "name": "Luxury with Luxury",
@@ -11954,7 +11983,7 @@
     "3010": {
       "name": "[Regular] Hugo",
       "rangeType": "NEAR",
-      "removesInvincibility": false,
+      "removesInvincibility": true,
       "destroysBarrier": false,
       "recommendedSet": "asura",
       "recommendedSlot4": "critBonusRating",
@@ -11980,23 +12009,52 @@
           "hits": 2,
           "epGain": 120,
           "castTime": 0.75,
-          "cooldown": 8.5
+          "cooldown": 8.5,
+          "bossDebuff": {
+            "duration": 999,
+            "stats": {
+              "attackRating": -0.4,
+              "defenseRating": -0.4
+            }
+          },
+          "selfBuff": {
+            "duration": 999,
+            "stats": {
+              "attackRating": 1,
+              "defenseRating": 1
+            }
+          }
         },
         "active2": {
           "name": "Transcendence Skill! Elusha",
-          "attackRate": 10,
-          "hits": 1,
+          "attackRate": 40,
+          "hits": 2,
           "epGain": 120,
           "castTime": 0.75,
           "cooldown": 9.5
         },
         "ultimate": {
           "name": "Ignition! Black Mandarin",
-          "attackRate": 7,
-          "hits": 1,
+          "attackRate": 28,
+          "hits": 4,
           "castTime": 1.2,
           "epCost": 1000,
-          "perfectAccuracy": true
+          "perfectAccuracy": true,
+          "removesInvincibility": true,
+          "bossDebuff": {
+            "duration": 15,
+            "stats": {
+              "attackRating": -0.5,
+              "defenseRating": -0.5
+            }
+          },
+          "selfBuff": {
+            "duration": 12,
+            "stats": {
+              "haste": 50,
+              "attackRating": 0.5
+            }
+          }
         },
         "passive": {
           "name": "Luxury with Luxury",
