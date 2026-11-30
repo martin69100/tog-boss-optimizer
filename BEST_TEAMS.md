@@ -19,8 +19,9 @@
 
 ### 1.1 Anguille Électrique (`uc_boss_2` · `3 FRONT / 2 BACK` · 0 Dispel requis)
 - **Validé IG** : **`262.013 T`** *(`262 013 G` · Palier 143 · Boss Niv. `1427` · Domination `10 contre 23` — **+60%** vs `163.955 T` en 5× Distance et **+92%** vs `136.298 T` avec Traumerei)*
-- **Axes de grattage vers `285–300 T` (Palier 144)** : tester **`[Serpent Master's Offspring] Lilial`** (`282.0 T` simulé, CàC capé à `3%` PV max/coup + `-80% DÉF / -40% Rés. Mag.`) ou **`[Destined Path] Hwaryun`** (`287.6 T` simulé, CàC `+40% Crit`) à la place de Blarode en **FRONT gauche (`1820`)**, et **`Rafflesia +20` sur Albelda** si elle survit sans `Runda 23`
-- **Vaisseau** : **Aquila Nova (`Niv. 20 · Comp. 4/5`)**
+- **Nouvelle référence simulée (moteur DB + 370 bundles exacts)** : **`400.211 T`** *(`Palier 145` · Vaisseau `Vigilantia Niv. 16` · `[Family Head] Yirang Yeon` `302.1 T` BACK HL `1840` Doris 30 + `[13-Month] Ha Yuri` `81.1 T` FRONT HL `1840` Sundance 15 + `[Wolhaiksong] Urek Mazino EX` FRONT HL `1840` Capelinel + `[Flame of Yeon] Khun` FRONT HL `1824` Runda 23 + `[Akrinak] Nen Neya` BACK `1820`)*
+- **Compo IG historiques & axes de grattage** : tester **`[Serpent Master's Offspring] Lilial`** ou **`[Destined Path] Hwaryun`** à la place de Blarode si tu veux garder la base Magie Violette (`Endorsi`), ou passer sur la nouvelle base Physique `Yirang EX + Urek EX + Ha Yuri 13M` (`400.2 T` simulé)
+- **Vaisseau** : **Aquila Nova (`Niv. 20 · Comp. 4/5`)** *(base Magie)* ou **Vigilantia (`Niv. 16 · Comp. 3/5`)** *(base Physique `Yirang`)*
 
 | Pos. | Shinsu | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé |
 | :---: | :---: | :--- | :--- | :--- | :--- |
@@ -68,20 +69,22 @@
 | **BACK** | **HL `1840`** | **[Opera Holder] Repellista** *(Rouge)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | Opéra (`+400% ATQ` & `-80% DÉF`) + boucliers Runda |
 | **BACK** | `1820` | **[Golden Carp] Ju** *(SSR Vert)* | **El (Âme 15)** | Rés. Mag. / Rés. Phys. | Shred `-80%` Rés. Verte + `+160% ATQ` |
 
-### 1.4 Zigena — Jaune (`uwb_zygaena_light` · `3 FRONT / 2 BACK` · Dispel 5/5 + Brise-Barrière)
-- **Compo #1 (5× Maxés `LB 21` · `Domination 8` · Survie blindée)** : **`12.23 T` simulé** *(ou variante offensive **`13.06 T`** avec `Cha 2★` s'il survit 90s)*
-- **Vaisseau** : **Vigilantia (`Niv. 16 · Comp. 3/5`)**
+### 1.4 Zigena — Jaune (`uwb_zygaena_light` · `3 FRONT / 2 BACK` · Moteur DB exact `370 bundles`)
+- **Simulé #1 (Moteur DB + graphes réels)** : **`40.273 T`** *(`Palier 135` · Boss `Lv. 1341` · `Domination 8 vs 15` · `Survie 5/5` · `Dispel 3`)* — **×437** vs l'ancienne compo `White` simulée (`92.117 G`)
+- **Vaisseau** : **Aquila Nova (`Niv. 20 · Comp. 4/5`)**
 
 | Pos. | Shinsu | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé |
 | :---: | :---: | :--- | :--- | :--- | :--- |
-| **FRONT** | **HL `1840`** | **[Noble Swordsman] White** *(SSR+ · CàC)* | **Asura** `+20` | **Dégâts Crit / Perçage Phys.** | **Carry principal (`~95%` DPS)** + **Brise-Barrière** + `4` Vies d'invulnérabilité (`590 G` ATQ = impossible de lui voler Hwaryun) |
-| **FRONT** | **HL `1840`** | **[Family Head] Khun Edahn** *(EX · Core Boss +1)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | Tank immortel (`1` dégât subi) + **`-100% ATQ / -100% DÉF / -50 Vélocité`** + **aura Capelinel FRONT** + **`+1` Domination (`8`)** |
-| **FRONT** | `1824` | **[Red-Haired Witch] Hwaryun** *(SSR+)* | **Runda** `+20` | Rés. Mag. / Rés. Phys. | `5 Hit Barriers` d'équipe + `-60% ATQ/DÉF` + *Destined Fate* (`+200% ATQ`, `+40% Crit`, `+80% Crit DMG`, `Immunité CC`) sur White |
-| **BACK** | `1820` | **[Guide of Spirits] Albelda** *(SSR+)* | **Rafflesia** `+20` *(ou `Capelinel +20`)* | Rés. Mag. / Rés. Phys. | **`-100% Résistance Jaune`** (100% actif sur White !) + `-200% DÉF` + `-100 Vélocité` + `-400 EP` |
-| **BACK** | **HL `1840`** | **[Regular] Hugo** *(XSR+ · CàC)* | **Runda (Âme 23)** | **Dégâts Crit / Perçage Phys.** | **Purge les Invincibilités (5/5)** + vol `-40% ATQ/DÉF` permanent + boucliers Runda 23 *(ou en FRONT `Capelinel` à la place d'Edahn)* |
+| **FRONT** | **HL `1840`** | **[Family Head] Khun Edahn** *(EX · LB 21 · EE 40 · Rév. 8 · Core +1)* | **Asura** `+20` | **Dégâts Crit / Perçage Mag.** | **Carry principal (`39.109 T` · `97.1%` DPS)** : zones empilées *Slowest Spear* (`0.5s`) + *Marlin Bleu* (`120%` stats) + `-100% ATQ/DÉF Boss` + `-50` Hâte |
+| **FRONT** | `1820` | **[Deadly Martial Arts] Shibisu** *(SSR)* | **Runda** `+20` | Rés. Mag. / Rés. Phys. | Support utilitaire léger & ancre FRONT |
+| **FRONT** | **HL `1824`** | **[Donghae] Hatz** *(SSR)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | **Aura Capelinel FRONT** sur Khun Edahn EX *(ou **`[Ruler of the 44th Floor] Khun Royale Elliot`** en HL `1840` → `38.450 T` · `Domination 9`)* |
+| **BACK** | **HL `1840`** | **[Guide of Spirits] Albelda** *(SSR+)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | **`-100%` Résistance Jaune**, **`+100%` Dégâts Magiques subis**, `+72` Hâte, `-2s` CD actives & boucliers Runda 23 |
+| **BACK** | **HL `1840`** | **[Noble Swordsman] White** *(SSR+)* | **Rafflesia** `+20` | **Dégâts Crit / Perçage Phys.** | Sub-DPS & Brise-Barrière (`1.007 T` · `2.5%` DPS) |
 
 > [!TIP]
-> **Variante offensive `[First Man] Cha` (`2★ Vertes · EE 30` → `13.06 T` simulé · `Dom 7`)** : mettre **`Cha`** en FRONT à la place de `Khun Edahn EX` (**`HL 1840`**, `Capelinel +20`, `Dégâts Crit / Perçage Phys.`) — son drain **`-150 EP/coup`** bloque l'Ultime de Zigena, à garder si à `2★` il ne meurt pas avant les 90s.
+> **Variante #3 (`38.450 T` · `Domination 9 vs 14`)** : remplacer `[Donghae] Hatz` par **`[Ruler of the 44th Floor] Khun Royale Elliot` (`HL 1840`, `Capelinel +20`)** en FRONT — gagne `+1` Domination (Core Boss `+1`) et du drain EP / shred tout en gardant **Khun Edahn EX** à `93.0%` du DPS (`35.746 T`).
+
+*(Lune `uwb_zygaena_land` re-vérifié sur le nouveau moteur DB : **`88.837 P` (`88 836.559 T`)** avec `[Family Head] Yirang Yeon` carry #1.)*
 
 ---
 

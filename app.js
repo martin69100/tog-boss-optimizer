@@ -141,7 +141,7 @@
   }
 
   function initSelectors() {
-    $("dbStatsBadge").textContent = `${DB.meta.characterCount} héros · ${DB.meta.bossCount} boss · tog_data_decrypted.db`;
+    $("dbStatsBadge").textContent = `${DB.meta.characterCount} héros · ${DB.meta.bossCount} boss · tog_data_decrypted.db + ${Object.keys(DB.SKILL_GRAPHS || {}).length} graphes`;
 
     const bossSelect = $("bossSelect");
     bossSelect.innerHTML = "";
@@ -511,23 +511,35 @@
 
     $("sandboxSummaryKPIs").innerHTML = `
       <div class="kpi"><span>Dégâts Totaux (90s)</span><strong>${fmtDmg(sim.totalDamage)}</strong></div>
+      ${sim.barrierDamageAbsorbed > 0 ? `<div class="kpi"><span>Barrière absorbée (hors score)</span><strong>${fmtDmg(sim.barrierDamageAbsorbed)}</strong></div>` : ""}
       <div class="kpi"><span>Palier Atteint</span><strong>Palier ${sim.finalTier} (Lv.${sim.finalBossLevel})</strong></div>
       <div class="kpi"><span>Domination</span><strong>${sim.teamOverwhelmingLevel ?? 0} contre ${sim.finalBossOverwhelmingLevel ?? 0}</strong></div>
       <div class="kpi"><span>Survie</span><strong>${sim.aliveCount}/${sim.teamCount}</strong></div>
       <div class="kpi"><span>Vaisseau</span><strong>${sim.airshipName}</strong></div>
     `;
 
-    $("sandboxTableBody").innerHTML = sim.units.map(u => `
+    $("sandboxTableBody").innerHTML = sim.units.map(u => {
+      const s = u.damageBySource || {};
+      const srcStr = [
+        s.ULTIMATE > 0 ? `Ult ${fmtDmg(s.ULTIMATE)}` : null,
+        (s.ACTIVE1 + s.ACTIVE2) > 0 ? `Act ${fmtDmg((s.ACTIVE1 || 0) + (s.ACTIVE2 || 0))}` : null,
+        s.NORMAL > 0 ? `Norm ${fmtDmg(s.NORMAL)}` : null,
+        s.SUMMON > 0 ? `Sum ${fmtDmg(s.SUMMON)}` : null,
+        s.DOT > 0 ? `DoT ${fmtDmg(s.DOT)}` : null
+      ].filter(Boolean).join(" · ") || "0";
+      return `
       <tr>
         <td><strong>${u.name}</strong>${u.isHighLink ? ` <span class="badge-subtle">HL Lv.${u.shinsuLevel}</span>` : ""}</td>
         <td>${u.row}</td>
         <td>${u.soulLv > 0 ? `${u.set} (Âme ${u.soulLv})` : u.set}</td>
         <td>${fmtDmg(u.totalDamage)}</td>
+        <td style="font-size:12px;">${srcStr}</td>
         <td>${u.sharePct.toFixed(1)}%</td>
         <td>${u.ultimatesCast}</td>
         <td>${u.alive ? "OK" : `Mort @${u.diedAt}s`}</td>
       </tr>
-    `).join("");
+    `;
+    }).join("");
 
     const carry = [...sim.units].sort((a, b) => b.totalDamage - a.totalDamage)[0];
     if (carry && carry.avgMults) {

@@ -120,6 +120,7 @@
     if (ids.has("618")) badges.push("Lame +100% Pierce Phys (Gustang EX)");
     if (ids.has("626")) badges.push("Carry Phys + -60% RésPhys (Urek EX)");
     if (ids.has("51")) badges.push("-100% ATQ/DÉF Boss (Khun Edahn EX)");
+    if (ids.has("232")) badges.push("0% Rés. Phys/Mag Boss (Blarode)");
     if (ids.has("33") || ids.has("622") || ids.has("113")) badges.push("Sauvetage Fatal / Survie");
     if (simRes.airshipId && simRes.airshipId !== "none") badges.push(`Vaisseau : ${simRes.airshipName}`);
     if (badges.length === 0 && simRes.comboLabel) badges.push(simRes.comboLabel);
@@ -334,64 +335,103 @@
       };
     }
 
-    // 1. Score individuel rapide
+    // 1. Score individuel + test "Hyper-Carry buffé" (révèle Edahn EX, Yirang, Blarode, Ha Yuri 13M, Albelda...)
     const soloScores = eligible.map(ch => {
-      const dummyTeam = [makeUnitSpec(ch, { row: "BACK" }, globalProg)];
-      const sim = SIM.simulateBossMatch(dummyTeam, bossConfig, globalProg, { deterministic: true, dt: 0.35 });
+      const initRow = ch.rangeType === "NEAR" ? "FRONT" : "BACK";
+      const dummyTeam = [makeUnitSpec(ch, { row: initRow }, globalProg)];
+      const sim = SIM.simulateBossMatch(dummyTeam, bossConfig, globalProg, { deterministic: true, dt: 0.40 });
       const hasSupValue = (
+        Boolean(
+          ch.hasBossDebuff || ch.hasTeamBuff || ch.hasHighestAtkBuff ||
+          ch.removesInvincibility || ch.destroysBarrier || ch.hasEnergyDrain ||
+          ch.hasHeal || ch.hasSummon
+        ) ||
         (ch.tags || []).some(t => /Decrease|Increase|Removal|Recovery|Invincibility/i.test(t)) ||
-        !!ch.skills?.passive?.carpMarkSystem ||
-        !!ch.skills?.passive?.greenCrystalDebuff ||
-        !!ch.skills?.passive?.elemCrystalDebuff ||
-        !!ch.skills?.passive?.factionAlliesBuff ||
-        !!ch.skills?.passive?.permanentAllies ||
-        !!ch.skills?.passive?.blueJadeFishLink ||
-        !!ch.skills?.passive?.albeldaSpiritLink ||
-        !!ch.skills?.passive?.soulSystem ||
-        !!ch.skills?.passive?.periodicHighestAtkStackBuff ||
-        !!ch.skills?.passive?.periodicPassive ||
-        !!ch.skills?.active1?.bossDebuff ||
-        !!ch.skills?.active1?.bossStackDebuff ||
-        !!ch.skills?.active1?.allyBuff ||
-        !!ch.skills?.active1?.allyStackBuff ||
-        !!ch.skills?.active2?.bossDebuff ||
-        !!ch.skills?.active2?.teamBuff ||
-        !!ch.skills?.active2?.allyBuff ||
-        !!ch.skills?.ultimate?.bossDebuff ||
-        !!ch.skills?.ultimate?.teamBuff ||
-        !!ch.skills?.ultimate?.allyBuff ||
-        !!ch.skills?.ultimate?.allyFlatCopyBuff ||
         ch.role === "Support"
       );
       return {
         char: ch,
         soloDamage: sim.totalDamage,
+        bufferedDamage: sim.totalDamage,
+        scoreKey: sim.totalDamage,
         hasSupValue,
         rarityScore: RARITY_RANK[ch.rarity] || 1
       };
     });
 
-    soloScores.sort((a, b) => b.soloDamage - a.soloDamage);
+    // Choisir jusqu'à 2 buffers de référence disponibles dans eligible pour tester les hyper-carries sous buffs
+    const prefBufOrder = ["656", "42", "652", "625", "43", "605", "631", "421"];
+    const refBufChars = [];
+    for (const pid of prefBufOrder) {
+      const f = eligible.find(c => c.id === pid);
+      if (f && !refBufChars.includes(f)) refBufChars.push(f);
+      if (refBufChars.length >= 2) break;
+    }
+    if (refBufChars.length < 2) {
+      for (const s of soloScores) {
+        if ((s.char.hasHighestAtkBuff || s.char.hasTeamBuff || s.char.hasBossDebuff) && !refBufChars.includes(s.char)) {
+          refBufChars.push(s.char);
+          if (refBufChars.length >= 2) break;
+        }
+      }
+    }
 
-    // Assurer un mix de Carries Physiques + Magiques + Avantage Élémentaire dans carryPool (sans contrainte de rôle)
-    const physCarries = soloScores.filter(s => s.char.attackType === "PHYSICAL").slice(0, 3).map(s => s.char);
-    const magCarries = soloScores.filter(s => s.char.attackType === "MAGIC").slice(0, 3).map(s => s.char);
-    const advCarries = soloScores.filter(s => SIM.getFactionRelationRatio(s.char.faction, bossConfig.bossFaction) > 1.0).slice(0, 3).map(s => s.char);
+    const bufTestSet = new Set(soloScores.slice(0, 14).map(s => s.char.id));
+    for (const s of soloScores) {
+      const boxInfo = globalProg?.box?.[s.char.id];
+      const effLb = boxInfo ? boxInfo.lb : Number(globalProg?.defaultLb ?? 21);
+      if (s.rarityScore >= 5 || (boxInfo?.transBoss || 0) >= 1 || (effLb >= 18 && s.rarityScore >= 4)) {
+        bufTestSet.add(s.char.id);
+      }
+    }
+    for (const s of soloScores) {
+      if (!bufTestSet.has(s.char.id) || refBufChars.length === 0) continue;
+      const sups = refBufChars.filter(b => b.id !== s.char.id).slice(0, 2);
+      if (sups.length === 0) continue;
+      const testTeam = [
+        makeUnitSpec(s.char, { row: s.char.rangeType === "NEAR" ? "FRONT" : "BACK" }, globalProg),
+        ...sups.map(sup => makeUnitSpec(sup, { row: sup.rangeType === "NEAR" ? "FRONT" : "BACK" }, globalProg))
+      ];
+      const bSim = SIM.simulateBossMatch(testTeam, bossConfig, globalProg, { deterministic: true, dt: 0.45 });
+      s.bufferedDamage = bSim.totalDamage;
+      s.scoreKey = Math.max(s.soloDamage, bSim.totalDamage * 0.75);
+    }
+
+    soloScores.sort((a, b) => b.scoreKey - a.scoreKey);
+
+    // Assurer un mix de Carries Physiques + Magiques + Avantage Élémentaire + top EX dans carryPool
+    const physCarries = soloScores.filter(s => s.char.attackType === "PHYSICAL").slice(0, 2).map(s => s.char);
+    const magCarries = soloScores.filter(s => s.char.attackType === "MAGIC").slice(0, 2).map(s => s.char);
+    const advCarries = soloScores.filter(s => SIM.getFactionRelationRatio(s.char.faction, bossConfig.bossFaction) > 1.0).slice(0, 2).map(s => s.char);
+    const exCarries = soloScores.filter(s => s.rarityScore >= 5).slice(0, 3).map(s => s.char);
     const topAllCarries = soloScores.slice(0, 4).map(s => s.char);
-    const carryPool = [...new Map([...topAllCarries, ...advCarries, ...physCarries, ...magCarries].map(c => [c.id, c])).values()].slice(0, 8);
+    const carryPool = [...new Map([...exCarries, ...topAllCarries, ...advCarries, ...physCarries, ...magCarries].map(c => [c.id, c])).values()].slice(0, 7);
 
-    // Sans troncature aveugle : inclure tous les EX, tous les supports/buffers investis (LB12+ / SSR+ / clés SSR), top 20 DPS et top 8 avantage élémentaire
-    const keySupportSsrIds = new Set(["636", "12", "125", "418", "262", "114", "10", "101"]);
+    // Inclure EX, enablers clés, top supports/debuffers investis, top 18 scoreKey & top 6 élémentaires (borné à 50 sur gros pools multi-factions)
+    const keySupportSsrIds = new Set(["636", "12", "125", "418", "262", "114", "10", "101", "232", "42", "43", "652", "656", "625", "421", "638", "631", "651", "403"]);
     const candidateIds = new Set();
-    for (const s of soloScores.slice(0, 20)) candidateIds.add(s.char.id);
-    for (const s of soloScores.filter(x => SIM.getFactionRelationRatio(x.char.faction, bossConfig.bossFaction) > 1.0).slice(0, 8)) candidateIds.add(s.char.id);
+    for (const s of soloScores.slice(0, 18)) candidateIds.add(s.char.id);
+    for (const s of soloScores.filter(x => SIM.getFactionRelationRatio(x.char.faction, bossConfig.bossFaction) > 1.0).slice(0, 6)) candidateIds.add(s.char.id);
     for (const s of soloScores) {
       const boxInfo = globalProg?.box?.[s.char.id];
       const effLb = boxInfo ? boxInfo.lb : Number(globalProg?.defaultLb ?? 21);
       const isEx = s.rarityScore >= 5;
       const isBossTrans = (boxInfo?.transBoss || 0) >= 1;
-      const isInvestedSup = s.hasSupValue && (effLb >= 12 || s.rarityScore >= 4 || keySupportSsrIds.has(s.char.id));
-      if (isEx || isBossTrans || isInvestedSup) candidateIds.add(s.char.id);
+      const isKeyUnit = keySupportSsrIds.has(s.char.id);
+      if (isEx || isBossTrans || isKeyUnit) candidateIds.add(s.char.id);
+    }
+    const extraSups = soloScores
+      .filter(s => !candidateIds.has(s.char.id) && s.hasSupValue)
+      .sort((a, b) => {
+        const ba = globalProg?.box?.[a.char.id];
+        const bb = globalProg?.box?.[b.char.id];
+        const invA = (ba?.transBoss || 0) * 100 + (ba?.lb ?? 21) * 2 + a.rarityScore * 3 + (a.char.hasBossDebuff || a.char.hasHighestAtkBuff ? 15 : 0);
+        const invB = (bb?.transBoss || 0) * 100 + (bb?.lb ?? 21) * 2 + b.rarityScore * 3 + (b.char.hasBossDebuff || b.char.hasHighestAtkBuff ? 15 : 0);
+        return (invB - invA) || (b.scoreKey - a.scoreKey);
+      });
+    for (const s of extraSups) {
+      if (candidateIds.size >= 50 && eligible.length > 50) break;
+      candidateIds.add(s.char.id);
     }
     const candidatePool = eligible.filter(c => candidateIds.has(c.id));
 
@@ -571,6 +611,41 @@
             if (!prev || setsToTry.length > 1) {
               const sim = SIM.simulateBossMatch(trial, bossConfig, globalProg, { deterministic: true, dt: 0.30 });
               recordCandidate(trial, sim);
+            }
+          }
+        }
+      }
+    }
+
+    // Passe 2-swap ciblée : tester les paires (Carry/Hybrid x Enabler/Support) pour détecter les synergies doubles (ex: Edahn EX + Albelda, Blarode + Albelda)
+    const bestPre2Swap = [...distinctBySig.values()].sort((a, b) => b.sim.totalDamage - a.sim.totalDamage)[0];
+    if (bestPre2Swap) {
+      const swapCarries = carryPool.slice(0, 4);
+      const swapEnablers = [...new Map(
+        soloScores
+          .filter(s => candidateIds.has(s.char.id) && (s.hasSupValue || s.rarityScore >= 4))
+          .slice(0, 6)
+          .map(s => [s.char.id, s.char])
+      ).values()];
+      for (let slotA = 0; slotA < 5; slotA++) {
+        if (lockedSlots[slotA]) continue;
+        for (let slotB = slotA + 1; slotB < 5; slotB++) {
+          if (lockedSlots[slotB]) continue;
+          const fixedOthers = new Set(bestPre2Swap.team.filter((_, i) => i !== slotA && i !== slotB).map(u => u.charId));
+          for (const chA of swapCarries) {
+            if (fixedOthers.has(chA.id)) continue;
+            for (const chB of swapEnablers) {
+              if (chB.id === chA.id || fixedOthers.has(chB.id)) continue;
+              const trial = bestPre2Swap.team.map((u, i) => {
+                if (i === slotA) return makeUnitSpec(chA, { row: SIM.getSlotRow(slotA, bossConfig) }, globalProg);
+                if (i === slotB) return makeUnitSpec(chB, { row: SIM.getSlotRow(slotB, bossConfig) }, globalProg);
+                return u;
+              });
+              const sig = teamSignature(trial);
+              if (!distinctBySig.has(sig)) {
+                const sim = SIM.simulateBossMatch(trial, bossConfig, globalProg, { deterministic: true, dt: 0.35 });
+                recordCandidate(trial, sim);
+              }
             }
           }
         }

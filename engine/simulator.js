@@ -1,7 +1,9 @@
 /**
  * Moteur de simulation de combat Boss — Tower of God: New World
- * Basé 100 % sur les tables de tog_data_decrypted.db (window.TOG_DB)
- * et le pipeline DamageCalculator (FOAMBPPLDPL).
+ * 100 % basé sur :
+ *   - data/tog_data_decrypted.db (stat_list, limit_break, revolution, transcendence, EE, boss curves)
+ *   - 370 fichiers export_skill_*_Encrypt.bytes + simulator_item_skillCondition_Encrypt.bytes
+ * Interprète les graphes réels Skill -> Sequence -> Affect -> Condition + Summons + SET_DYNAMIC_ENTRY.
  */
 (function (global) {
   "use strict";
@@ -20,6 +22,14 @@
     15: 3.45,
     18: 4.10,
     21: 4.75
+  };
+
+  const FACTION_ID_TO_NAME = {
+    1: "Light",
+    2: "Dark",
+    3: "Fire",
+    4: "Water",
+    5: "Land"
   };
 
   function getLimitBreakMult(lb) {
@@ -72,6 +82,8 @@
       recoveryRating: 0,
       recoveryEnergy: 0,
       acquisitionEnergyRating: 0,
+      acquisitionHealthRating: 0,
+      acquisitionHealthFinal: 0,
       magicResistRating: 0,
       physicalResistRating: 0,
       magicIncreaseRating: 0,
@@ -89,8 +101,7 @@
       dmgDownFromLandRating: 0,
       dmgUpInCampaign: 0,
       healRating: 0,
-      acquisitionHealthRating: 0,
-      acquisitionHealthFinal: 0,
+      givingHealRating: 0,
       finalResistRating: 1.0,
       finalResist2Rating: 1.0,
       fixedDamageResistRating: 1.0,
@@ -107,12 +118,9 @@
       normalIncreaseRating: 0,
       normalBonusAtkRate: 0,
       basicAttackCoefBonus: 0,
-      extraBasicHits: 0,
       shinsuCoreLevel: 0,
       overwhelmingPierceRating: 0,
-      overwhelmingResistRating: 0,
-      overwhelmingHealBossPierceRating: 0,
-      overwhelmingHealBossResistRating: 0
+      overwhelmingResistRating: 0
     };
   }
 
@@ -181,27 +189,68 @@
     const base = DB.AIRSHIPS[airshipId] || DB.AIRSHIPS.none;
     if (!base || base.id === "none") return base;
     const info = prog?.airships && prog.airships[base.id];
-    if (!info) return base;
-    const level = Math.max(0, Number(info.level || 0));
-    const skillLv = clamp(Number(info.skillLv || 1), 1, 5);
+    const level = info ? Math.max(0, Number(info.level || 0)) : 20;
+    const skillLv = info ? clamp(Number(info.skillLv || 1), 1, 5) : 5;
     const scale = skillLv / 5;
     const rarScale = DB.SHIP_STAT_SCALING?.[base.rarity] || { base: 0.10, perLv: 0.03 };
-    const shipStatVal = +(rarScale.base + level * rarScale.perLv).toFixed(4);
-    const scaleStats = (obj) => {
+    const shipStatVal = info ? +(rarScale.base + level * rarScale.perLv).toFixed(4) : 0;
+
+    // Extraire les effets exacts du graphe 500000/500001 si skillId existe
+    let graphPassive = null;
+    let graphEnemyDebuff = null;
+    if (base.skillId) {
+      const g = DB.SKILL_GRAPHS["500000"]?.Skills?.[base.skillId] ? DB.SKILL_GRAPHS["500000"] : DB.SKILL_GRAPHS["500001"];
+      const seqId = g?.Skills?.[base.skillId] && getAtLevel(g.Skills[base.skillId], 1)?.SEQUENCE_IDS;
+      const seqObj = seqId && g?.Sequences?.[seqId] && getAtLevel(g.Sequences[seqId], 1);
+      if (seqObj?.CREATE_IDS) {
+        for (const aid of String(seqObj.CREATE_IDS).split(",")) {
+          const aff = g.Affects?.[aid.trim()] && getAtLevel(g.Affects[aid.trim()], skillLv);
+          if (!aff) continue;
+          const collectAff = (aObj) => {
+            if (!aObj) return;
+            if (aObj.AFFECT_TYPE === "CREATE_AFFECT" && aObj.CREATE_IDS) {
+              for (const cid of String(aObj.CREATE_IDS).split(",")) {
+                collectAff(g.Affects?.[cid.trim()] && getAtLevel(g.Affects[cid.trim()], skillLv));
+              }
+            } else if (aObj.AFFECT_TYPE === "UNIT_STAT" && aObj.STRING_KEY) {
+              const { key, val } = parseStatKeyVal(aObj.STRING_KEY, aObj.STRING_VALUE);
+              if (key && val !== 0) {
+                if (aObj.BUFF_TYPE === "DEBUFF") {
+                  graphEnemyDebuff = graphEnemyDebuff || {};
+                  graphEnemyDebuff[key] = (graphEnemyDebuff[key] || 0) + val;
+                } else {
+                  graphPassive = graphPassive || {};
+                  graphPassive[key] = (graphPassive[key] || 0) + val;
+                }
+              }
+            }
+          };
+          collectAff(aff);
+        }
+      }
+    }
+
+    const scaleStats = (obj, mult) => {
       if (!obj) return null;
       const res = {};
       for (const [k, v] of Object.entries(obj)) {
-        if (typeof v === "number") res[k] = v * scale;
+        if (typeof v === "number") res[k] = v * mult;
       }
       return res;
     };
+
+    const passiveRaw = graphPassive ? scaleStats(graphPassive, scale) : scaleStats(base.passiveStats, scale);
+    const debuffRaw = graphEnemyDebuff ? scaleStats(graphEnemyDebuff, scale) : scaleStats(base.enemyDebuff, scale);
+
     return Object.assign({}, base, {
-      name: `${base.name.replace(/\s*\(.*\)$/, "")} (Niv.${level} · Comp. ${skillLv}/5)`,
-      shipGlobalStats: { healthRating: shipStatVal, attackRating: shipStatVal, defenseRating: shipStatVal },
-      passiveStats: scaleStats(base.passiveStats),
-      factionBonusStats: scaleStats(base.factionBonusStats),
-      enemyDebuff: scaleStats(base.enemyDebuff),
-      enemyAdvantageDebuff: scaleStats(base.enemyAdvantageDebuff)
+      name: info
+        ? `${base.name.replace(/\s*\(.*\)$/, "")} (Niv.${level} · Comp. ${skillLv}/5)`
+        : base.name,
+      shipGlobalStats: shipStatVal > 0 ? { healthRating: shipStatVal, attackRating: shipStatVal, defenseRating: shipStatVal } : null,
+      passiveStats: passiveRaw,
+      factionBonusStats: scaleStats(base.factionBonusStats, scale),
+      enemyDebuff: debuffRaw,
+      enemyAdvantageDebuff: scaleStats(base.enemyAdvantageDebuff, scale)
     });
   }
 
@@ -254,6 +303,14 @@
     return chosen;
   }
 
+  function getRevSubNodeLevelForTier(revTier, maxRev) {
+    if (revTier <= 0) return 0;
+    if (revTier >= 6) return 20;
+    if (revTier >= 4) return 15;
+    if (revTier >= 2) return 10;
+    return 5;
+  }
+
   function computeUnitTotalStats(unitConfig, teamConfigs, globalProg, bossConfig, airshipOverride) {
     const char = DB.CHARACTERS.find(c => c.id === unitConfig.charId);
     if (!char) return null;
@@ -264,12 +321,10 @@
     const gradeMult = getSlotGradeMult(shinsuLevel);
     const lbVal = unitConfig.lb !== undefined ? Number(unitConfig.lb) : Number(heroBox?.lb ?? prog.defaultLb ?? 21);
     const lbMult = getLimitBreakMult(lbVal);
-    const rarPromote = DB.RARITY_PROMOTE[char.rarity] || { health: 1.0, attack: 1.0, defense: 1.0 };
+    const rarPromote = DB.RARITY_PROMOTE[char.rarity] || { health: 1.0, attack: 1.0, defense: 1.0, maxRev: 6 };
 
     const total = createEmptyStatBlock();
-    // Base stats from DB character_stat
     addStatsInto(total, char.baseStats);
-    // Reset finalResist/fixed multipliers to 1.0 (baseStat starts at 1.0 in DB)
     total.finalResistRating = 1.0;
     total.finalResist2Rating = 1.0;
     total.fixedDamageResistRating = 1.0;
@@ -278,7 +333,18 @@
     total.attack = Math.round((char.baseStats.attack || 160) * rarPromote.attack * shinsuMult * gradeMult * lbMult);
     total.defense = Math.round((char.baseStats.defense || 34) * rarPromote.defense * shinsuMult * gradeMult * lbMult);
 
-    // Transcendence stat_list bonus (LB12/LB21 + Boss post-Rainbow orb)
+    // Exact DB Limit Break bonuses (stat_list + skill levels)
+    const skillLevels = { normal: 1, active1: 1, active2: 1, passive: 1, ultimate: 1 };
+    for (const tierObj of DB.LIMIT_BREAK_TABLE || []) {
+      if (lbVal >= tierObj.maxLb) {
+        addStatsInto(total, tierObj.statBonus);
+        for (const [skKey, inc] of Object.entries(tierObj.skillBonus || {})) {
+          skillLevels[skKey] = Math.min(5, (skillLevels[skKey] || 1) + inc);
+        }
+      }
+    }
+
+    // Standard Limit Break +12 / +21 global bonus from DB transcendence progression
     if (lbVal >= 21) {
       total.healthRating += 0.30;
       total.attackRating += 0.30;
@@ -290,32 +356,47 @@
       total.defenseRating += 0.20;
       if (lbVal >= 15) total.accuracy += 200;
     }
+
+    // Exact DB Boss Transcendence bonuses (character_transcendence)
     const transBoss = Math.max(0, Number(unitConfig.transBoss ?? heroBox?.transBoss ?? 0));
     if (transBoss > 0) {
-      total.healthRating += 0.10 * transBoss;
-      total.attackRating += 0.10 * transBoss;
-      total.defenseRating += 0.10 * transBoss;
-      total.critBonusRating += 0.30 * transBoss;
+      const tbKey = `${char.rarityBorn}_${char.subRarity}`;
+      const tbTable = DB.TRANSCENDENCE_BOSS?.[tbKey];
+      for (let lv = 1; lv <= transBoss; lv++) {
+        const st = tbTable?.[lv];
+        if (st) addStatsInto(total, st);
+        else {
+          total.healthRating += 0.10;
+          total.attackRating += 0.10;
+          total.defenseRating += 0.10;
+          total.critBonusRating += 0.30;
+        }
+      }
     }
 
-    // Standard equipment + faction bonus (+30% from battle_config)
-    const facEquipMult = unitConfig.factionEquip !== false ? (1.0 + CFG.FACTION_EQUIP_BONUS) : 1.0;
-    total.attackRating += 0.22 * facEquipMult;
-    total.healthRating += 0.22 * facEquipMult;
-    total.defenseRating += 0.22 * facEquipMult;
-    total.accuracy += Math.round(140 * facEquipMult);
-    total.dodge += Math.round(110 * facEquipMult);
-    total.haste += Math.round(12 * facEquipMult);
+    // Exact DB Tier-2 Faction Equipment (item_equipment Grade 9 _factionBuffBool=1)
+    const t2Equip = DB.TIER2_EQUIP_STATS?.[char.roleId];
+    if (t2Equip) {
+      addStatsInto(total, {
+        accuracy: t2Equip.accuracy || 0,
+        dodge: t2Equip.dodge || 0,
+        critRating: t2Equip.critRating || 0,
+        critBonusRating: t2Equip.critBonusRating || 0,
+        magicResistRating: t2Equip.magicResistRating || 0,
+        physicalResistRating: t2Equip.physicalResistRating || 0,
+        haste: t2Equip.haste || 0
+      });
+    } else {
+      total.accuracy += 150;
+      total.dodge += 150;
+    }
 
-    // Exclusive Equipment (exact item_equipment_private DB stats + kit ee4)
+    // Exact DB Exclusive Equipment (item_equipment_private 0..40)
     const eeLv = unitConfig.ee !== undefined ? Number(unitConfig.ee) : Number(heroBox?.ee ?? prog.defaultEe ?? 40);
     const dbEe = getCharEeStats(char, eeLv);
     if (dbEe) addStatsInto(total, dbEe);
-    if (eeLv >= 30 && char.skills?.ee4?.permanentSelf) {
-      addStatsInto(total, char.skills.ee4.permanentSelf, eeLv >= 40 ? 1.0 : 0.75);
-    }
 
-    // Ignition Set + Soul Lv (0..30) + Slot 4 + Slot 5 + Substats (ignorés si iwMode === "none")
+    // Ignition Set + Soul Lv (0..30) + Slot 4 + Slot 5 + Substats
     const iwMode = unitConfig.iwMode || prog.iwMode || "soul0";
     if (iwMode !== "none") {
       const soulLv = resolveEffectiveSoulLv(unitConfig, teamConfigs, prog);
@@ -334,33 +415,40 @@
       addStatsInto(total, subProfile.stats);
     }
 
-    // Revolution tier (0..8)
-    const revTier = unitConfig.rev !== undefined ? Number(unitConfig.rev) : Number(heroBox?.rev ?? prog.revTier ?? 6);
+    // Exact DB Revolution Main Nodes + Role Sub Nodes + Add Growth
+    const maxRevAllowed = char.rarity === "EX" ? 8 : (rarPromote.maxRev || 6);
+    const revTier = clamp(
+      Number(unitConfig.rev !== undefined ? unitConfig.rev : (heroBox?.rev ?? prog.revTier ?? 6)),
+      0,
+      maxRevAllowed
+    );
     if (revTier > 0) {
-      total.attackRating += revTier * 0.08;
-      total.healthRating += revTier * 0.08;
-      total.defenseRating += revTier * 0.08;
-      total.accuracy += revTier * 45;
-      total.haste += revTier * 3;
-      total.physicalPierceRating += revTier * 0.03;
-      total.magicPierceRating += revTier * 0.03;
-      if (revTier >= 4) total.startEnergy += 100;
+      const mainNodes = DB.REV_MAIN_NODES?.[char.roleId] || [];
+      for (const mn of mainNodes) {
+        if (revTier >= mn.rev && mn.stats) addStatsInto(total, mn.stats);
+      }
+      const subLv = getRevSubNodeLevelForTier(revTier, maxRevAllowed);
+      const subStats = DB.REV_SUB_NODES?.[char.roleId]?.[subLv];
+      if (subStats) addStatsInto(total, subStats);
+      if (revTier >= 7) {
+        const qual = char.attackType === "PHYSICAL" ? 2001 : 2002;
+        const ag = DB.REV_ADD_GROWTH?.[`${char.rarityBorn}_${qual}`];
+        const scaleAg = revTier >= 8 ? 1.0 : 0.5;
+        if (ag) addStatsInto(total, ag, scaleAg);
+      }
     }
 
-    // Noyau de Shinsu + bonus collectif de Domination (+1 par perso Transcendé Boss dans l'équipe)
+    // Noyau de Shinsu + Domination (+1 par perso Transcendé Boss dans l'équipe)
     const teamTransBossBonus = (Array.isArray(teamConfigs) && teamConfigs.length > 0)
       ? teamConfigs.reduce((acc, tc) => acc + Math.max(0, Number(tc.transBoss ?? prog.box?.[tc.charId]?.transBoss ?? 0)), 0)
       : transBoss;
     total.teamTransBossBonus = teamTransBossBonus;
     total.shinsuCoreLevel = Math.max(0, Number(prog.shinsuCoreLevel ?? 0)) + teamTransBossBonus;
 
-    // Tri-Essence (réelle par classe FOR/DEX/INT si importée, sinon champs manuels)
+    // Tri-Essence
     const triType = prog.triEssenceByType && prog.triEssenceByType[char.fightType];
-    if (triType) {
-      addStatsInto(total, triType);
-    } else {
-      total.accuracy += Number(prog.triEssenceAcc ?? 280);
-    }
+    if (triType) addStatsInto(total, triType);
+    else total.accuracy += Number(prog.triEssenceAcc ?? 280);
     const triPierce = Number(prog.triEssencePierce ?? 25) / 100;
     total.physicalPierceRating += triPierce;
     total.magicPierceRating += triPierce;
@@ -368,13 +456,11 @@
     total.physicalResistRating += triRes;
     total.magicResistRating += triRes;
 
-    // Airship (avec niveau & compétence réels du Hangar si importés)
+    // Airship
     const airshipId = airshipOverride || prog.airshipId || "none";
     const airship = getEffectiveAirship(airshipId, prog);
     if (airship) {
-      if (airship.shipGlobalStats) {
-        addStatsInto(total, airship.shipGlobalStats);
-      }
+      if (airship.shipGlobalStats) addStatsInto(total, airship.shipGlobalStats);
       const targetOk = !airship.targetAttackType || airship.targetAttackType === char.attackType;
       if (targetOk && airship.passiveStats && (!airship.targetFaction || airship.targetFaction === char.faction)) {
         addStatsInto(total, airship.passiveStats);
@@ -384,7 +470,7 @@
       }
     }
 
-    // Alliance Weekly Boss Buffs (union_weeklyboss_buff)
+    // Alliance Weekly Boss Buffs
     if (bossConfig && bossConfig.isAllianceWeekly) {
       const abLv = clamp(Number(prog.allianceBuffLv ?? 10), 0, 10);
       if (abLv > 0) {
@@ -398,60 +484,44 @@
       }
     }
 
-    // Faction Combo (exact battle_faction_combos)
+    // Faction Combo
     const combo = computeTeamFactionCombo(teamConfigs);
     total.attackRating += combo.attackRating;
     total.healthRating += combo.healthRating;
 
-    // Pré-combat (feuille perso) vs pool combat (passifs + buffs) pour éviter la double-multiplication d'ATQ%/DÉF%
     const baseCombatAttack = Math.round(total.attack * Math.max(0.1, 1 + total.attackRating));
     const baseCombatDefense = Math.round(total.defense * Math.max(0.1, 1 + total.defenseRating));
+    const baseCombatAccuracy = Math.max(0, total.accuracy);
+    const baseCombatDodge = Math.max(0, total.dodge);
     const preAtkPct = total.attackRating;
     const preDefPct = total.defenseRating;
 
-    // Permanent passive self + team permanent auras
-    if (char.skills?.passive?.permanentSelf) {
-      addStatsInto(total, char.skills.passive.permanentSelf);
-    }
-    for (const allyCfg of teamConfigs) {
-      const ally = DB.CHARACTERS.find(c => c.id === allyCfg.charId);
-      if (!ally) continue;
-      if (ally.skills?.passive?.permanentAllies) {
-        addStatsInto(total, ally.skills.passive.permanentAllies);
-      }
-      if (ally.skills?.passive?.factionAlliesBuff && char.faction === ally.skills.passive.factionAlliesBuff.faction) {
-        const allyRev = Number(allyCfg.rev ?? prog.box?.[ally.id]?.rev ?? prog.revTier ?? 6);
-        const revFactor = (ally.id === "125" && allyRev < 4) ? 0.5 : 1.0;
-        addStatsInto(total, ally.skills.passive.factionAlliesBuff.stats, revFactor);
-      }
-      if (ally.skills?.ee4?.permanentAllies) {
-        addStatsInto(total, ally.skills.ee4.permanentAllies);
-      }
-    }
-
-    const passiveAttackRating = total.attackRating - preAtkPct;
-    const passiveDefenseRating = total.defenseRating - preDefPct;
-    total.attack = Math.round(baseCombatAttack * Math.max(0.1, 1 + passiveAttackRating));
+    total.attack = baseCombatAttack;
     total.health = Math.round(total.health * Math.max(0.1, 1 + total.healthRating));
-    total.defense = Math.round(baseCombatDefense * Math.max(0.1, 1 + passiveDefenseRating));
+    total.defense = baseCombatDefense;
 
     return {
       char,
       slotLevel: shinsuLevel,
+      lbVal,
+      eeLv,
+      revTier,
+      skillLevels,
       comboLabel: combo.label,
       airshipId: airship?.id || "none",
       airshipName: airship?.name || "Aucun / Neutre",
       baseCombatAttack,
       baseCombatDefense,
-      passiveAttackRating,
-      passiveDefenseRating,
+      baseCombatAccuracy,
+      baseCombatDodge,
+      preAtkPct,
+      preDefPct,
+      passiveAttackRating: 0,
+      passiveDefenseRating: 0,
       total
     };
   }
 
-  /**
-   * Calcule l'état exact du Boss selon le palier de dégâts cumulés
-   */
   function getBossStateForDamage(bossConfig, totalDamage, prog) {
     const sections = DB.DAMAGE_GROUPS[bossConfig.damageGroupKey];
     let active = sections[0];
@@ -485,7 +555,6 @@
     const rawDef = (scaledBaseDef + sec.def) * (1 + sec.defR);
     const rawDod = Math.max(0, ((base.dodge || 10) + sec.dod) * (1 - evaDownPct));
 
-    // CRITICAL: stat_list stores negative values (-0.1 .. -0.999) for finalResistRating & finalResist2Rating & fixedDamageResistRating!
     const fRes1Mult = clamp(1.0 + sec.fRes1, 0.001, 1.0);
     const fRes2Mult = clamp(1.0 + sec.fRes2, 0.001, 1.0);
     const fixMult = clamp(1.0 + sec.fixRes, 0.001, 1.0);
@@ -494,7 +563,7 @@
     return {
       sectionIndex: idx,
       section: sec,
-      slotLevel: bossConfig.baseSlotLevel + sec.lv,
+      slotLevel: bossSlotLevel,
       stats: {
         attack: Math.max(100, Math.round(rawAtk)),
         defense: Math.max(1, Math.round(rawDef)),
@@ -503,6 +572,8 @@
         haste: Math.max(0, (base.haste || 0) + sec.hst - hasteDown),
         physicalResistRating: (base.physicalResistRating || 0) + sec.pRes,
         magicResistRating: (base.magicResistRating || 0) + sec.mRes,
+        physicalIncreaseRating: 0,
+        magicIncreaseRating: 0,
         critResistRating: (base.critResistRating || 0) + sec.cRes,
         critReduceRating: (base.critReduceRating || 0) + sec.cRed,
         ultimateResistRating: sec.uRes || 0,
@@ -522,9 +593,6 @@
     };
   }
 
-  /**
-   * Pipeline exact DamageCalculator (FOAMBPPLDPL)
-   */
   const DamageCalculator = {
     hitProbability(attackerStats, targetStats, perfectAccuracy, rng) {
       if (perfectAccuracy) return { prob: 1.0, hit: true };
@@ -573,32 +641,37 @@
       }
       const hitFactor = deterministic ? hitInfo.prob : 1.0;
 
-      // 1. Défense (avec shred multiplicatif + defIgnore)
-      const defShred = clamp(targetStats.defShred || 0, 0, 0.95);
+      // 1. Défense (avec defShred capé par armorLimits.defenseFloor si présent + defIgnore)
+      const defFloor = targetStats.defenseFloor !== undefined ? targetStats.defenseFloor : 0.05;
+      const rawDefShred = clamp(targetStats.defShred || 0, 0, 1.0 - defFloor);
       const defBypass = clamp(defIgnore || 0, 0, 0.95);
-      const effDef = Math.max(1, targetStats.defense * (1.0 - defShred) * (1.0 - defBypass));
-      const defRed = Math.min(CFG.DEF_MAX_REDUCTION, TruncatePoint3(1.0 / (1.0 + atkScaled / (CFG.DEF_CONSTANT * effDef))));
+      const effDef = Math.max(1, targetStats.defense * (1.0 - rawDefShred) * (1.0 - defBypass));
+      const defRed = Math.min(CFG.DEF_MAX_REDUCTION, TruncatePoint3(1.0 / (1.0 + Math.max(1, attackerStats.attack) / (CFG.DEF_CONSTANT * effDef))));
       const mDef = TruncatePoint3(Math.max(0.001, 1.0 - defRed));
 
-      // 2. Type Résistance vs Perforation
+      // 2. Type Résistance vs Perforation (inc debuff on target lowers effRes up to targetStats.resFloor)
       const baseRes = attackType === "MAGIC" ? (targetStats.magicResistRating || 0) : (targetStats.physicalResistRating || 0);
-      const effRes = (baseRes > 0 && resIgnore) ? baseRes * (1.0 - clamp(resIgnore, 0, 0.95)) : baseRes;
-      const baseInc = attackType === "MAGIC" ? (attackerStats.magicIncreaseRating || 0) : (attackerStats.physicalIncreaseRating || 0);
+      const tgtIncDebuff = attackType === "MAGIC" ? (targetStats.magicIncreaseRating || 0) : (targetStats.physicalIncreaseRating || 0);
+      const swapZero = attackType === "MAGIC" ? targetStats.swapZeroMagicRes : targetStats.swapZeroPhysRes;
+      let effRes = (swapZero ? 0 : baseRes) - tgtIncDebuff;
+      if (targetStats.resFloor !== undefined) effRes = Math.max(targetStats.resFloor, effRes);
+      if (effRes > 0 && resIgnore) effRes *= (1.0 - clamp(resIgnore, 0, 0.95));
+      const atkInc = attackType === "MAGIC" ? (attackerStats.magicIncreaseRating || 0) : (attackerStats.physicalIncreaseRating || 0);
       const pierce = attackType === "MAGIC" ? (attackerStats.magicPierceRating || 0) : (attackerStats.physicalPierceRating || 0);
-      const mType = TruncatePoint3(Math.max(0.01, 1.0 - effRes + baseInc + pierce));
+      const mType = TruncatePoint3(Math.max(0.01, 1.0 - effRes + atkInc + pierce));
 
       // 3. Critique
       const critProb = guaranteedCrit ? 1.0 : clamp((attackerStats.critRating || 0) - (targetStats.critResistRating || 0), 0.0, 1.0);
       const critMultFull = TruncatePoint3(Math.max(1.0, CFG.CRIT_DAMAGE_RATING_BASE + (attackerStats.critBonusRating || 0) - (targetStats.critReduceRating || 0)));
       const mCrit = deterministic ? (1.0 + critProb * (critMultFull - 1.0)) : ((rng && rng() < critProb) ? critMultFull : 1.0);
 
-      // 4. Faction + Element Resistance Decrease (dmgDownFrom<Faction>Rating)
+      // 4. Faction + Element Resistance
       const rel = getFactionRelationRatio(attackerFaction, targetFaction);
       const upKey = "dmgUpTo" + targetFaction + "Rating";
       const downKey = "dmgDownFrom" + attackerFaction + "Rating";
       const mFaction = TruncatePoint3(Math.max(0.1, rel + (attackerStats[upKey] || 0) - (targetStats[downKey] || 0)));
 
-      // 5. Écart de niveau Shinsu
+      // 5. Écart Shinsu
       const gap = attackerSlotLevel - targetSlotLevel;
       const mLevelGap = gap >= 0 ? 1.0 : TruncatePoint3(Math.max(0.45, 1.0 - Math.abs(gap) / 360));
 
@@ -612,9 +685,10 @@
         mNormal = Math.max(0.05, 1.0 + (attackerStats.normalIncreaseRating || 0) + (attackerStats.normalPierceRating || 0) - (targetStats.normalResistRating || 0));
       }
 
-      // 7. Résistances Finales (stat_list negatives => already converted to multiplier) & Écrasement (Overwhelming)
+      // 7. Résistances Finales & Overwhelming
       const mFinal1 = targetStats.finalResist1Mult !== undefined ? targetStats.finalResist1Mult : 1.0;
       const mFinal2 = targetStats.finalResist2Mult !== undefined ? targetStats.finalResist2Mult : 1.0;
+      const mDebuffFinal = targetStats.extraFinalMult !== undefined ? targetStats.extraFinalMult : 1.0;
       const bossOvwLv = targetStats.overwhelmingLevel || 0;
       const playerCoreLv = attackerStats.shinsuCoreLevel || 0;
       let mOverwhelming = 1.0;
@@ -624,7 +698,7 @@
         mOverwhelming = Math.max(CFG.OVERWHELMING_MIN, 1.0 - pen + (attackerStats.overwhelmingPierceRating || 0));
       }
 
-      const raw = atkScaled * mDef * mType * mCrit * mFaction * mLevelGap * mUlt * mNormal * mFinal1 * mFinal2 * mOverwhelming * hitFactor;
+      const raw = atkScaled * mDef * mType * mCrit * mFaction * mLevelGap * mUlt * mNormal * mFinal1 * mFinal2 * mDebuffFinal * mOverwhelming * hitFactor;
       const damage = Math.max(1, Math.floor(raw));
 
       return {
@@ -645,56 +719,249 @@
     return clamp(1.0 + (h + ah) / CFG.HASTE_RATING_DIV, CFG.HASTE_MIN, CFG.HASTE_MAX);
   }
 
+  // ==================== GRAPH & AFFECT HELPERS ====================
+
+  function getAtLevel(lvMap, lv) {
+    if (!lvMap) return null;
+    if (lvMap[lv]) return lvMap[lv];
+    const keys = Object.keys(lvMap).map(Number).sort((a, b) => a - b);
+    let chosen = keys[0];
+    for (const k of keys) {
+      if (k <= lv) chosen = k;
+    }
+    return lvMap[String(chosen)] || null;
+  }
+
+  function parseNumericValue(strVal) {
+    if (strVal === undefined || strVal === null) return { val: 0, isPct: false };
+    const s = String(strVal).trim();
+    const isPct = s.endsWith("%");
+    const n = parseFloat(isPct ? s.slice(0, -1) : s);
+    return { val: Number.isFinite(n) ? (isPct ? n / 100 : n) : 0, isPct };
+  }
+
+  function parseStatKeyVal(rawKey, rawVal) {
+    const k = String(rawKey || "").trim();
+    const { val, isPct } = parseNumericValue(rawVal);
+    if (!k) return { key: null, val: 0, isPct };
+    if (k === "attack") return { key: isPct ? "attackRating" : "attack", val, isPct };
+    if (k === "defense") return { key: isPct ? "defenseRating" : "defense", val, isPct };
+    if (k === "health") return { key: isPct ? "healthRating" : "health", val, isPct };
+    if (k === "accuracy" && isPct) return { key: "accuracyPct", val, isPct: true };
+    if (k === "dodge" && isPct) return { key: "dodgePct", val, isPct: true };
+    if (k === "critRating" && !isPct && Math.abs(val) > 1.5) return { key: k, val: val / 100, isPct: true };
+    if (k === "critResistRating" && !isPct && Math.abs(val) > 1.5) return { key: k, val: val / 100, isPct: true };
+    if (k === "critReduceRating" && !isPct && Math.abs(val) > 1.5) return { key: k, val: val / 100, isPct: true };
+    return { key: k, val, isPct };
+  }
+
+  function parseOptionKv(optStr) {
+    const out = {};
+    if (!optStr) return out;
+    const parts = String(optStr).split("#");
+    for (const p of parts) {
+      if (!p) continue;
+      const eq = p.indexOf(":");
+      if (eq === -1) {
+        out[p.trim()] = true;
+      } else {
+        out[p.slice(0, eq).trim()] = p.slice(eq + 1).trim();
+      }
+    }
+    return out;
+  }
+
+  function resolveAffect(graph, affectId) {
+    const base = graph.Affects?.[String(affectId)];
+    if (!base) return null;
+    if (!base.BASE_AFFECT_ID || base._resolved) return base;
+    const parent = resolveAffect(graph, String(base.BASE_AFFECT_ID));
+    const merged = parent ? Object.assign({}, parent, base) : Object.assign({}, base);
+    merged._resolved = true;
+    graph.Affects[String(affectId)] = merged;
+    return merged;
+  }
+
+  function cloneUnitGraphAtLevels(charId, skillLevels) {
+    const rawG = DB.SKILL_GRAPHS[String(charId)];
+    if (!rawG) return { Skills: {}, Sequences: {}, Affects: {} };
+    const lvMapSkill = {};
+    const skills = {};
+    for (const [sid, lvs] of Object.entries(rawG.Skills || {})) {
+      const sample = Object.values(lvs).slice(-1)[0];
+      const st = sample?.SKILL_TYPE || "";
+      let useLv = 5;
+      if (st === "ULTIMATE" || st === "NONE_ULTIMATE") useLv = skillLevels.ultimate || 5;
+      else if (st === "NORMAL") useLv = skillLevels.normal || 1;
+      else if (sample?.PRIORITY === "PASSIVE") useLv = skillLevels.passive || 5;
+      else useLv = Math.max(skillLevels.active1 || 5, skillLevels.active2 || 5);
+      const picked = getAtLevel(lvs, useLv);
+      if (picked) {
+        skills[sid] = JSON.parse(JSON.stringify(picked));
+        lvMapSkill[sid] = useLv;
+      }
+    }
+    const maxS = Math.max(skillLevels.active1 || 1, skillLevels.active2 || 1, skillLevels.ultimate || 1, skillLevels.passive || 1);
+    const sequences = {};
+    for (const [qid, lvs] of Object.entries(rawG.Sequences || {})) {
+      const picked = getAtLevel(lvs, maxS);
+      if (picked) sequences[qid] = JSON.parse(JSON.stringify(picked));
+    }
+    const affects = {};
+    for (const [aid, lvs] of Object.entries(rawG.Affects || {})) {
+      const picked = getAtLevel(lvs, maxS);
+      if (picked) {
+        let baseLv = picked;
+        if (picked.BASE_SKILL_ID && lvMapSkill[String(picked.BASE_SKILL_ID)]) {
+          baseLv = getAtLevel(lvs, lvMapSkill[String(picked.BASE_SKILL_ID)]) || picked;
+        }
+        affects[aid] = JSON.parse(JSON.stringify(baseLv));
+      }
+    }
+    const g = { Skills: skills, Sequences: sequences, Affects: affects };
+    for (const aid of Object.keys(affects)) resolveAffect(g, aid);
+    return g;
+  }
+
+  function applySetDynamicEntry(graph, aff) {
+    let ops = [];
+    try {
+      ops = JSON.parse(aff.STRING_OPTION || "[]");
+    } catch {
+      return;
+    }
+    const mode = String(aff.STRING_KEY_SECOND || "ADD").toUpperCase();
+    const targetKind = String(aff.STRING_KEY || "").toUpperCase();
+    const targetIds = String(aff.STRING_VALUE || "").split(",").map(s => s.trim()).filter(Boolean);
+    const table = targetKind === "SKILL" ? graph.Skills : (targetKind === "SEQUENCE" ? graph.Sequences : graph.Affects);
+    if (!table) return;
+
+    for (const tid of targetIds) {
+      const entry = table[tid];
+      if (!entry) continue;
+      for (const op of ops) {
+        const key = op.KEY;
+        const val = op.VALUE;
+        const subType = op.TYPE ? String(op.TYPE).toUpperCase() : "";
+        let targets = [entry];
+        if (subType === "HITINFO" || subType === "HIT_INFOS") {
+          entry.HIT_INFOS = entry.HIT_INFOS || [];
+          const idxs = op.INDEX_LIST
+            ? String(op.INDEX_LIST).split(",").map(Number)
+            : [Number(op.INDEX || 0)];
+          targets = idxs.map(i => {
+            while (entry.HIT_INFOS.length <= i) entry.HIT_INFOS.push({});
+            return entry.HIT_INFOS[i];
+          });
+        } else if (subType === "CREATE_OBJECT_INFOS") {
+          entry.CREATE_OBJECT_INFOS = entry.CREATE_OBJECT_INFOS || [];
+          const idxs = op.INDEX_LIST
+            ? String(op.INDEX_LIST).split(",").map(Number)
+            : [Number(op.INDEX || 0)];
+          targets = idxs.map(i => {
+            while (entry.CREATE_OBJECT_INFOS.length <= i) entry.CREATE_OBJECT_INFOS.push({});
+            return entry.CREATE_OBJECT_INFOS[i];
+          });
+          // Prune mapping shortcut
+          const mapKey = key === "START_AFFECT" ? "sa" : key;
+          for (const obj of targets) {
+            if (mode === "SET") obj[mapKey] = String(val);
+            else obj[mapKey] = (obj[mapKey] ? String(obj[mapKey]) + String(val) : String(val).replace(/^,+/, ""));
+          }
+          continue;
+        }
+        for (const obj of targets) {
+          if (mode === "SET") {
+            obj[key] = val;
+          } else {
+            const cur = obj[key];
+            if (cur === undefined || cur === null || cur === "") {
+              obj[key] = String(val).replace(/^,+/, "");
+            } else if (!isNaN(Number(cur)) && !isNaN(Number(val)) && !String(val).startsWith(",")) {
+              obj[key] = String(Number(cur) + Number(val));
+            } else {
+              obj[key] = String(cur) + String(val);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ==================== STAT APPLICATION ON UNIT & BOSS ====================
+
   function applyActiveBuffStats(statInfo, activeBuffs) {
     const out = Object.assign({}, statInfo.total);
     let atkBonusPct = 0;
     let defBonusPct = 0;
     let flatAtkBonus = 0;
     let flatDefBonus = 0;
+    let accPct = 0;
+    let dodPct = 0;
     for (let i = 0; i < activeBuffs.length; i++) {
-      const st = activeBuffs[i].stats;
+      const b = activeBuffs[i];
+      const st = b.stats;
       if (!st) continue;
+      const mult = b.stacks || 1;
       for (const k of Object.keys(st)) {
-        if (k === "attackRating") atkBonusPct += st[k];
-        else if (k === "defenseRating") defBonusPct += st[k];
-        else if (k === "attack") flatAtkBonus += st[k];
-        else if (k === "defense") flatDefBonus += st[k];
-        else if (Object.prototype.hasOwnProperty.call(out, k)) out[k] += st[k];
+        const v = st[k] * mult;
+        if (k === "attackRating") atkBonusPct += v;
+        else if (k === "defenseRating") defBonusPct += v;
+        else if (k === "attack") flatAtkBonus += v;
+        else if (k === "defense") flatDefBonus += v;
+        else if (k === "accuracyPct") accPct += v;
+        else if (k === "dodgePct") dodPct += v;
+        else if (Object.prototype.hasOwnProperty.call(out, k)) out[k] += v;
       }
     }
     if (atkBonusPct !== 0 || flatAtkBonus !== 0) {
-      out.attack = Math.round(statInfo.baseCombatAttack * Math.max(0.1, 1 + statInfo.passiveAttackRating + atkBonusPct)) + flatAtkBonus;
+      out.attack = Math.round(statInfo.baseCombatAttack * Math.max(0.1, 1 + atkBonusPct)) + flatAtkBonus;
     }
     if (defBonusPct !== 0 || flatDefBonus !== 0) {
-      out.defense = Math.round(statInfo.baseCombatDefense * Math.max(0.1, 1 + statInfo.passiveDefenseRating + defBonusPct)) + flatDefBonus;
+      out.defense = Math.round(statInfo.baseCombatDefense * Math.max(0.1, 1 + defBonusPct)) + flatDefBonus;
+    }
+    if (accPct !== 0) {
+      out.accuracy = Math.round(out.accuracy + statInfo.baseCombatAccuracy * accPct);
+    }
+    if (dodPct !== 0) {
+      out.dodge = Math.round(out.dodge + statInfo.baseCombatDodge * dodPct);
     }
     return out;
   }
 
-  function applyBossDebuffs(baseBossStats, debuffs, bossConfig, prog, airshipOverride) {
+  function applyBossDebuffs(baseBossStats, debuffs, bossConfig, prog, airshipOverride, bossArmorState) {
     const out = Object.assign({}, baseBossStats);
-    const byKey = {};
+    const armor = bossArmorState || {};
+    let extraFinalMult = 1.0;
+
     for (let i = 0; i < debuffs.length; i++) {
       const d = debuffs[i];
-      if (d.key) {
-        byKey[d.key] = (byKey[d.key] || 0) + 1;
-      }
-      if (d.stats) {
-        for (const k of Object.keys(d.stats)) {
-          if (k === "defenseRating") {
-            // Multiplicative DEF shred!
-            const shred = Math.abs(d.stats[k]);
-            out.defShred = 1 - (1 - (out.defShred || 0)) * (1 - clamp(shred, 0, 0.90));
-          } else if (k === "dodgePctShred") {
-            const shred = Math.abs(d.stats[k]);
-            out.dodgePctShred = 1 - (1 - (out.dodgePctShred || 0)) * (1 - clamp(shred, 0, 0.90));
-          } else if (Object.prototype.hasOwnProperty.call(out, k)) {
-            out[k] += d.stats[k];
-          }
+      const st = d.stats;
+      if (!st) continue;
+      const mult = d.stacks || 1;
+      for (const k of Object.keys(st)) {
+        const v = st[k] * mult;
+        if (k === "defenseRating") {
+          const shred = v < 0 ? Math.abs(v) : 0;
+          if (shred > 0) out.defShred = 1 - (1 - (out.defShred || 0)) * (1 - clamp(shred, 0, 0.90));
+          else if (v > 0) out.defense = Math.round(out.defense * (1 + v));
+        } else if (k === "attackRating") {
+          out.attack = Math.max(1, Math.round(out.attack * clamp(1 + v, 0.1, 5.0)));
+        } else if (k === "dodgePctShred" || k === "dodgePct") {
+          const shred = Math.abs(v);
+          out.dodgePctShred = 1 - (1 - (out.dodgePctShred || 0)) * (1 - clamp(shred, 0, 0.90));
+        } else if (k === "finalResistRating") {
+          extraFinalMult *= Math.max(0.5, 1 - v); // negative finalResist debuff increases damage taken (e.g. -0.5 => 1.5x)
+        } else if (k === "swapZeroPhysRes") {
+          out.swapZeroPhysRes = true;
+        } else if (k === "swapZeroMagicRes") {
+          out.swapZeroMagicRes = true;
+        } else if (Object.prototype.hasOwnProperty.call(out, k)) {
+          out[k] += v;
         }
       }
     }
-    // Airship debuffs
+
     const airshipId = airshipOverride || prog?.airshipId || "none";
     const airship = getEffectiveAirship(airshipId, prog);
     if (airship) {
@@ -703,7 +970,7 @@
         addStatsInto(out, airship.enemyAdvantageDebuff);
       }
     }
-    // Clamp by stat_bound
+
     out.physicalResistRating = clamp(out.physicalResistRating, -1.5, 4.99);
     out.magicResistRating = clamp(out.magicResistRating, -1.5, 4.99);
     out.dmgDownFromLandRating = clamp(out.dmgDownFromLandRating, -2.99, 2.99);
@@ -713,13 +980,15 @@
     out.dmgDownFromDarknessRating = clamp(out.dmgDownFromDarknessRating, -2.99, 2.99);
     out.critResistRating = clamp(out.critResistRating, -0.5, 4.99);
     out.dodge = Math.max(0, out.dodge);
-    out.haste = Math.max(0, out.haste);
+    out.haste = Math.max(armor.hasteFloor !== undefined ? armor.hasteFloor : 0, out.haste);
+    out.defenseFloor = armor.defenseFloor;
+    out.resFloor = armor.resFloor;
+    out.extraFinalMult = clamp(extraFinalMult, 0.2, 3.0);
     return out;
   }
 
-  /**
-   * Simule un combat complet de 90 secondes contre un Boss DB
-   */
+  // ==================== FULL REAL COMBAT SIMULATOR ====================
+
   function simulateBossMatch(teamConfigs, bossConfig, globalProg, simOpts) {
     const opts = simOpts || {};
     const dt = opts.dt || 0.1;
@@ -728,53 +997,104 @@
     const rng = deterministic ? null : createSeededRandom(opts.seed || 1337);
     const prog = globalProg || {};
     const airshipId = opts.airshipId || prog.airshipId || "none";
-    const airshipObj = getEffectiveAirship(airshipId, prog);
     const sections = DB.DAMAGE_GROUPS[bossConfig.damageGroupKey];
     const bossSkills = bossConfig.bossSkills || {};
+
+    // État Boss réel + Armure 140000 + Tags d'immunité (10551403...)
+    const bossArmorState = {
+      defenseFloor: undefined,
+      resFloor: undefined,
+      hasteFloor: 0,
+      immuneEnergyDrain: false,
+      noEnergyFromNormal: false,
+      immuneActiveBlock: false,
+      tierHastePenalty: null
+    };
+    const armorGraph = DB.SKILL_GRAPHS["140000"];
+    if (armorGraph && Array.isArray(bossConfig.armorSkills)) {
+      for (const asid of bossConfig.armorSkills) {
+        const sk = armorGraph.Skills?.[asid];
+        const sq = sk && getAtLevel(sk, 1)?.SEQUENCE_IDS;
+        const sObj = sq && armorGraph.Sequences?.[sq] && getAtLevel(armorGraph.Sequences[sq], 1);
+        for (const aid of String(sObj?.CREATE_IDS || "").split(",").filter(Boolean)) {
+          const aff = armorGraph.Affects?.[aid] && getAtLevel(armorGraph.Affects[aid], 1);
+          if (!aff) continue;
+          if (aff.AFFECT_TYPE === "UNIT_STAT_BOSS_LIMIT") {
+            const { key, val } = parseStatKeyVal(aff.STRING_KEY, aff.STRING_VALUE);
+            if (key === "defenseRating") bossArmorState.defenseFloor = val; // e.g. 60% -> max 40% shred
+            else if (key === "physicalIncreaseRating" || key === "magicIncreaseRating") bossArmorState.resFloor = val; // 0
+            else if (key === "haste") bossArmorState.hasteFloor = val;
+          } else if (aff.AFFECT_TYPE === "IMMUNE_ADD_TAG") {
+            if (String(aff.STRING_VALUE).includes("DONT_ACTIVE_SKILL")) bossArmorState.immuneActiveBlock = true;
+          } else if (aff.AFFECT_TYPE === "EVENT_BOSS_DAMAGE_LEVEL" && aff.STRING_OPTION_SECOND) {
+            const bounds = String(aff.STRING_OPTION_SECOND).split(",").map(Number);
+            bossArmorState.tierHastePenalty = bounds; // [80, 120, 150] etc.
+          }
+        }
+      }
+    }
+
+    const bossGraph = bossConfig.bossCharId ? cloneUnitGraphAtLevels(bossConfig.bossCharId, { normal: 5, active1: 5, active2: 5, passive: 5, ultimate: 5 }) : null;
 
     const units = teamConfigs.map((cfg, idx) => {
       const statInfo = computeUnitTotalStats(cfg, teamConfigs, prog, bossConfig, airshipId);
       if (!statInfo) return null;
       const char = statInfo.char;
-      const passive = char.skills?.passive || {};
       const iwMode = cfg.iwMode || opts.iwMode || prog.iwMode || "soul0";
       const soulLv = iwMode === "none" ? 0 : resolveEffectiveSoulLv(cfg, teamConfigs, prog);
       const ignSet = iwMode === "none" ? EMPTY_IGN_SET : getEffectiveIgnSet(cfg.set, soulLv);
-      const startEp = passive.startUltAtZero
-        ? CFG.MAX_ENERGY
-        : Math.min(CFG.MAX_ENERGY, Math.max(0, statInfo.total.startEnergy || 0));
+      const graph = cloneUnitGraphAtLevels(char.id, statInfo.skillLevels);
 
-      return {
+      const u = {
         slotIndex: idx,
         row: cfg.row || getSlotRow(idx, bossConfig),
         cfg,
         statInfo,
         char,
-        revTier: Number(cfg.rev ?? prog.box?.[char.id]?.rev ?? prog.revTier ?? 6),
+        graph,
+        lbVal: statInfo.lbVal,
+        eeLv: statInfo.eeLv,
+        revTier: statInfo.revTier,
         ignSet,
-        energy: startEp,
+        energy: Math.min(CFG.MAX_ENERGY, Math.max(0, statInfo.total.startEnergy || 0)),
         maxHp: statInfo.total.health,
         hp: statInfo.total.health,
         alive: true,
         diedAt: null,
         shieldHp: 0,
-        hitBarrier: passive.selfHitBarrier || 0,
+        hitBarrier: 0,
         invincibleUntil: 0,
         untargetableUntil: 0,
-        concealedUntil: passive.periodicConceal ? passive.periodicConceal.duration : (passive.concealHighestAtkAtStart ? passive.concealHighestAtkAtStart.duration : 0),
-        nextConcealAt: passive.periodicConceal ? passive.periodicConceal.interval : 999,
-        evanOpenerAt: passive.concealHighestAtkAtStart ? passive.concealHighestAtkAtStart.duration : 999,
-        ccImmuneUntil: passive.permanentStatusImmune ? 999 : (ignSet.bonus4p?.ccImmuneInitial || 0),
+        concealedUntil: 0,
+        ccImmuneUntil: ignSet.bonus4p?.ccImmuneInitial || 0,
         stunnedUntil: 0,
-        nextNormalAt: 0.2 + idx * 0.05,
-        cdActive1: 1.0 + idx * 0.1,
-        cdActive2: 2.5 + idx * 0.1,
         busyUntil: 0,
-        ultLockedUntil: 0,
+        nextNormalAt: 0.2 + idx * 0.04,
+        cdActive1: 1.0,
+        cdActive2: 2.0,
+        cdActive1Base: 8.5,
+        cdActive2Base: 9.5,
+        active1Id: char.ciSkills?.active1?.[0] || null,
+        active2Id: char.ciSkills?.active2?.[0] || null,
+        ultId: char.ciSkills?.ultimate?.[0] || null,
+        ultCutId: char.ciSkills?.ultimateCutScene?.[0] || null,
+        normalId: char.ciSkills?.normal?.[0] || null,
+        passiveId: char.ciSkills?.passive?.[0] || null,
+        normalAnimDur: 1.1,
         buffs: [],
+        activeZones: [],   // HIT_BOX zones avec HIT_GROUP_COOLTIME / HIT_COOLTIME
+        activeSummons: [], // Summons vivants (UNIT)
+        intervals: [],     // CREATE_AFFECT_INTERVAL actifs
+        dots: [],          // DOT périodiques actifs sur boss/unité
+        obsHpTriggers: [], // OBSERVATION_HP / COMPLEX
+        listeners: [],     // LISTENER_ACTIVATE_TYPE*
+        affectStacks: {},  // Track overlap count par affect ID
+        affectUntil: {},   // Expiration timestamp par affect ID
+        customTags: new Map(), // tagName -> Set<affectId>
+        cooltimeBonusSec: {}, // SKILL_DATA_CONSTANT UPDATE_COOL_TIME reductions
         cachedStats: null,
         statsDirty: true,
-        // Set states
+        // IW set runtime states
         asuraRage: 0,
         magoStacks: 0,
         raihannaDone: !ignSet.bonus4p?.firstHitBurst,
@@ -790,50 +1110,10 @@
         bergamotDone: false,
         evadeUntil: 0,
         wasConcealed: false,
-        selfEnergyPerSecUntil: 0,
-        selfEnergyPerSecAmt: 0,
-        frostSpearsUntil: 0,
-        frostSpearRate: 0,
-        nextPeriodicBonusHitAt: passive.periodicBonusHit ? passive.periodicBonusHit.interval : 999,
-        nextPeriodicHitBarrierAt: passive.periodicSelfHitBarrier ? passive.periodicSelfHitBarrier.cooldown : 999,
-        periodicHitBarrierLeft: passive.periodicSelfHitBarrier ? passive.periodicSelfHitBarrier.hits : 0,
-        // Hero specific states
-        lifeFlames: passive.lifeFlamesStart || 0,
-        allyLifeFlames: passive.allyLifeFlamesStart || 0,
-        nextAllyLifeFlameAt: passive.allyLifeFlameInterval || 999,
-        selfReviveLeft: passive.selfReviveInvuln ? 1 : 0,
-        yirangBurnRate: passive.infiniteStackingBurn ? passive.infiniteStackingBurn.startRate : 0,
-        yirangNextBurnAt: passive.infiniteStackingBurn ? 1.0 : 999,
-        lilialPoisonStacks: [],
-        lilialNextPoisonAt: passive.infiniteStackingPoison ? 1.0 : 999,
-        possessionStacks: 0,
-        periodicSelfStacks: 0,
-        nextPeriodicSelfAt: passive.periodicSelfStackBuff ? passive.periodicSelfStackBuff.interval : 999,
-        nextPeriodicAlliesAt: passive.periodicAlliesStackBuff ? passive.periodicAlliesStackBuff.interval : 999,
-        periodicAlliesStacks: 0,
-        nextPeriodicHighestAt: passive.periodicHighestAtkStackBuff ? passive.periodicHighestAtkStackBuff.interval : 999,
-        periodicHighestStacks: 0,
-        periodicPassiveNextAt: passive.periodicPassive ? passive.periodicPassive.interval : 999,
-        summonNextAt: passive.spawnsPermanentSummon ? passive.spawnsPermanentSummon.interval : 999,
-        permanentSummons: [],
-        bloomUntil: 0,
-        darkChargeActive: false,
-        tempSummonUntil: 0,
-        tempSummonNextAt: 999,
-        carpMarkCount: 0,
-        kaiserHitCounter: 0,
-        kaiserWolfStacks: 0,
-        fenrylReadyAt: 0,
-        basicStackCount: 0,
-        whiteAtkStacks: 0,
-        souls: passive.soulSystem ? (passive.soulSystem.startSouls || 0) : 0,
-        soulsActiveUntil: 0,
-        spiritLinkBoostUntil: 0,
-        doublePassiveUntil: 0,
-        blueJadeFishUntil: 0,
         // Telemetry
         damageBySource: { NORMAL: 0, ACTIVE1: 0, ACTIVE2: 0, ULTIMATE: 0, DOT: 0, SUMMON: 0 },
         totalDamage: 0,
+        barrierDamage: 0,
         healingDone: 0,
         damageTaken: 0,
         hitsLanded: 0,
@@ -843,12 +1123,18 @@
         dispelsDone: 0,
         multSums: { mDef: 0, mType: 0, mCrit: 0, mFaction: 0, mFinal: 0, mOverwhelming: 0, hitProb: 0, n: 0 }
       };
+      return u;
     }).filter(Boolean);
 
+    const hasMeleeAnchor = units.some(u => u.char.rangeType === "NEAR");
+    const isEelDiveBoss = /^uc_boss_/i.test(bossConfig.id || "");
     const bossDebuffs = [];
-    const activeDots = [];
-    const activeHots = [];
+    const bossAffectStacks = {};
+    const bossAffectUntil = {};
     let totalBossDamage = 0;
+    let barrierDamageAbsorbed = 0;
+    let bossShieldHp = 0;
+    let nextBossShieldAt = bossConfig.bossHpShieldInterval > 0 ? bossConfig.bossHpShieldInterval : 999;
     let bossInvincibleUntil = 0;
     let nextBossInvAt = bossSkills.invincibilityInterval > 0 ? bossSkills.invincibilityInterval : 999;
     let nextBossCcAt = bossSkills.ccInterval > 0 ? bossSkills.ccInterval : 999;
@@ -856,52 +1142,13 @@
     let bossEnergy = 0;
     let nextBossBasicAt = bossConfig.bossBasicInterval || 2.2;
     let invincibilityDispelledCount = 0;
-
     let bossSectionIdx = 0;
     let cachedBossState = getBossStateFromSection(bossConfig, sections[0], 0, prog);
     let cachedEffBossStats = null;
     let bossStatsDirty = true;
+    let tCurrent = 0;
 
-    // Permanent passive boss debuffs + t=0 row barrier IW sets (Runda, Capelinel, Doris)
-    for (const u of units) {
-      if (u.char.skills?.passive?.bossDebuff) {
-        bossDebuffs.push({ source: u.char.id, until: 999, stats: u.char.skills.passive.bossDebuff });
-      }
-      if (u.ignSet.bonus4p?.rowBarrierPulse) {
-        const rp = u.ignSet.bonus4p.rowBarrierPulse;
-        for (const ally of units) {
-          if (ally.row === u.row) {
-            ally.shieldHp += Math.round(u.maxHp * rp.shieldMaxHpRatio);
-            ally.buffs.push({ key: "runda_row", until: rp.duration, stats: rp.stats });
-            ally.statsDirty = true;
-          }
-        }
-      }
-      if (u.ignSet.bonus4p?.rowBarrierPierce) {
-        const cp = u.ignSet.bonus4p.rowBarrierPierce;
-        for (const ally of units) {
-          if (ally.row === u.row) {
-            ally.shieldHp += Math.round(u.statInfo.total.attack * cp.shieldAtkRate);
-            ally.buffs.push({ key: "capelinel_row", until: cp.duration, stats: cp.allyStats });
-            ally.statsDirty = true;
-          }
-        }
-        bossDebuffs.push({ key: "capelinel_boss", until: cp.duration, stats: cp.bossStats });
-        bossStatsDirty = true;
-      }
-      // Doris BACK row initialization
-      if (u.ignSet.bonus4p?.backBarrierPulse && u.row === "BACK") {
-        const bp = u.ignSet.bonus4p.backBarrierPulse;
-        for (const ally of units) {
-          if (ally.row === "BACK") {
-            ally.shieldHp += Math.round(u.statInfo.total.attack * bp.shieldAtkRate);
-            ally.buffs.push({ key: "doris_back", until: bp.duration, stats: bp.stats });
-            ally.statsDirty = true;
-          }
-        }
-      }
-    }
-
+    // Helpers dynamiques d'état
     const getBossState = () => {
       let changed = false;
       while (bossSectionIdx + 1 < sections.length && totalBossDamage >= sections[bossSectionIdx + 1].req) {
@@ -917,7 +1164,7 @@
 
     const getEffBossStats = (bState) => {
       if (bossStatsDirty || !cachedEffBossStats) {
-        cachedEffBossStats = applyBossDebuffs(bState.stats, bossDebuffs, bossConfig, prog, airshipId);
+        cachedEffBossStats = applyBossDebuffs(bState.stats, bossDebuffs, bossConfig, prog, airshipId, bossArmorState);
         bossStatsDirty = false;
       }
       return cachedEffBossStats;
@@ -931,76 +1178,231 @@
       return u.cachedStats;
     };
 
-    const addBuff = (target, key, until, stats) => {
+    const addUnitBuff = (target, key, until, stats, maxOverlap) => {
+      const cap = Math.max(1, Number(maxOverlap || 1));
       if (key) {
         const existing = target.buffs.find(b => b.key === key);
         if (existing) {
           existing.until = Math.max(existing.until, until);
-          existing.stats = stats;
+          if (cap > 1) existing.stacks = Math.min(cap, (existing.stacks || 1) + 1);
+          else existing.stats = stats;
           target.statsDirty = true;
           return;
         }
       }
-      target.buffs.push({ key, until, stats });
+      target.buffs.push({ key, until, stats, stacks: 1 });
       target.statsDirty = true;
     };
 
-    const applyLowestHpAllyBuff = (caster, cfg, keyPrefix, t) => {
-      if (!cfg) return;
-      const pool = units.filter(a => {
-        if (!a.alive) return false;
-        if (cfg.excludeSelf && a === caster) return false;
-        if (cfg.onlyFaction && a.char.faction !== cfg.onlyFaction) return false;
-        return true;
-      }).sort((a, b) => ((a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp))) || (a.slotIndex - b.slotIndex));
-      const targets = pool.slice(0, cfg.count || 1);
-      for (const target of targets) {
-        addBuff(target, `${keyPrefix}_${caster.slotIndex}`, t + cfg.duration, cfg.stats);
-      }
-      if (cfg.alsoApplyToSelf && caster.alive && !targets.includes(caster)) {
-        addBuff(caster, `${keyPrefix}_self_${caster.slotIndex}`, t + cfg.duration, cfg.stats);
-      }
-    };
-
-    const addBossDebuff = (key, until, stats, maxStacks) => {
-      if (key && maxStacks) {
-        const current = bossDebuffs.filter(d => d.key === key);
-        if (current.length >= maxStacks) {
-          // Refresh oldest
-          let oldest = current[0];
-          for (const d of current) if (d.until < oldest.until) oldest = d;
-          oldest.until = until;
-          bossStatsDirty = true;
-          return;
-        }
-      } else if (key) {
-        const ex = bossDebuffs.find(d => d.key === key);
-        if (ex) {
-          ex.until = Math.max(ex.until, until);
-          ex.stats = stats;
+    const addBossDebuff = (key, until, stats, maxOverlap) => {
+      const cap = Math.max(1, Number(maxOverlap || 1));
+      if (key) {
+        const existing = bossDebuffs.find(d => d.key === key);
+        if (existing) {
+          existing.until = Math.max(existing.until, until);
+          if (cap > 1) existing.stacks = Math.min(cap, (existing.stacks || 1) + 1);
+          else existing.stats = stats;
           bossStatsDirty = true;
           return;
         }
       }
-      bossDebuffs.push({ key, until, stats });
+      bossDebuffs.push({ key, until, stats, stacks: 1 });
       bossStatsDirty = true;
     };
 
-    const applyDamageAcrossBars = (u, sourceKey, perHitRate, skillObj, deterministicHit) => {
+    // ==================== CONDITION EVALUATOR (LIVE STATS!) ====================
+
+    const cmpOp = (lhs, op, rhs) => {
+      if (op === "EQUAL") return lhs === rhs;
+      if (op === "NOT_EQUAL") return lhs !== rhs;
+      if (op === "GREATER" || op === "GREATER_THAN") return lhs > rhs;
+      if (op === "GREATER_EQUAL" || op === "GREATER_THAN_OR_EQUAL" || op === "EQUAL_OR_GREATER") return lhs >= rhs;
+      if (op === "LESS" || op === "LESS_THAN") return lhs < rhs;
+      if (op === "LESS_EQUAL" || op === "LESS_THAN_OR_EQUAL" || op === "EQUAL_OR_LESS") return lhs <= rhs;
+      return true;
+    };
+
+    const getAffectOverlap = (caster, aid) => {
+      if (caster && caster.affectStacks[aid] > 0) {
+        if (caster.affectUntil[aid] !== undefined && tCurrent >= caster.affectUntil[aid]) {
+          caster.affectStacks[aid] = 0;
+        } else {
+          return caster.affectStacks[aid];
+        }
+      }
+      if (bossAffectStacks[aid] > 0) {
+        if (bossAffectUntil[aid] !== undefined && tCurrent >= bossAffectUntil[aid]) {
+          bossAffectStacks[aid] = 0;
+        } else {
+          return bossAffectStacks[aid];
+        }
+      }
+      return 0;
+    };
+
+    // Résout les cibles / booléens d'un Condition ID DB
+    const evaluateCondition = (condIdStr, caster, targetContext, activeUnits, inheritedAllies = null) => {
+      if (!condIdStr || condIdStr === "0") return { ok: true, allies: inheritedAllies || [caster], hasExplicitAllies: !!inheritedAllies, toBoss: false };
+      const parts = String(condIdStr).split(",").map(s => s.trim()).filter(Boolean);
+      let ok = true;
+      let resolvedAllies = null;
+      let resolvedToBoss = false;
+
+      for (const cid of parts) {
+        if (cid === "0") continue;
+        const c = DB.CONDITIONS[cid];
+        if (!c) continue;
+        const ct = c.CONDITION_TYPE;
+
+        if (ct === "CONDITION_CHECK_CONTENT_TYPE") {
+          // 1305: ARENA,... -> ALWAYS FALSE in Boss Raid / Zygaena / Expedition!
+          ok = false;
+        } else if (ct === "OR") {
+          const subs = String(c.STRING_VALUE || "").split(",").map(s => s.trim()).filter(Boolean);
+          let anyOk = false;
+          let pickedAllies = null;
+          let pickedBoss = false;
+          for (const subId of subs) {
+            const r = evaluateCondition(subId, caster, targetContext, activeUnits, inheritedAllies);
+            if (r.ok) {
+              anyOk = true;
+              if (r.hasExplicitAllies && r.allies && r.allies.length) pickedAllies = r.allies;
+              if (r.toBoss) pickedBoss = true;
+              break;
+            }
+          }
+          if (!anyOk) ok = false;
+          if (pickedAllies) resolvedAllies = pickedAllies;
+          if (pickedBoss) resolvedToBoss = true;
+        } else if (ct === "AND") {
+          const subs = String(c.STRING_VALUE || "").split(",").map(s => s.trim()).filter(Boolean);
+          for (const subId of subs) {
+            const r = evaluateCondition(subId, caster, targetContext, activeUnits, inheritedAllies);
+            if (!r.ok) { ok = false; break; }
+            if (r.hasExplicitAllies && r.allies && r.allies.length) resolvedAllies = r.allies;
+            if (r.toBoss) resolvedToBoss = true;
+          }
+        } else if (ct === "CONDITION_CHECK_BOSS") {
+          ok = (c.OPERATOR === "EQUAL" || !c.OPERATOR);
+        } else if (ct === "TARGETING_BOSS") {
+          resolvedToBoss = true;
+        } else if (ct === "TARGETING_HIGHEST_STAT" || ct === "TARGETING_LOWEST_STAT") {
+          const team = c.TARGETING_TEAM || "ALLY";
+          if (team === "ENEMY") {
+            resolvedToBoss = true;
+          } else {
+            const statKey = c.STRING_KEY || "attack";
+            const count = Number(c.COUNT || 1);
+            const pool = (activeUnits || units).filter(a => a.alive);
+            // CRITICAL: Query LIVE in-combat stats (fixes Ha Yuri 13M buff-steal & Buff sync!)
+            pool.sort((a, b) => {
+              const sa = statKey === "currHealth" ? (a.hp / Math.max(1, a.maxHp)) : (getUnitStats(a)[statKey] || getUnitStats(a).attack || 0);
+              const sb = statKey === "currHealth" ? (b.hp / Math.max(1, b.maxHp)) : (getUnitStats(b)[statKey] || getUnitStats(b).attack || 0);
+              return ct === "TARGETING_HIGHEST_STAT" ? ((sb - sa) || (a.slotIndex - b.slotIndex)) : ((sa - sb) || (a.slotIndex - b.slotIndex));
+            });
+            resolvedAllies = pool.slice(0, count);
+          }
+        } else if (ct === "TARGETING_WITHOUT_OWNER") {
+          const team = c.TARGETING_TEAM || "ALLY";
+          if (team === "ALLY") {
+            resolvedAllies = (activeUnits || units).filter(a => a.alive && a !== caster);
+          } else {
+            resolvedToBoss = true;
+          }
+        } else if (ct === "TARGETING_UNIT" || ct === "TARGETING_NEAREST" || ct === "TARGETING_FARTHEST" || ct === "TARGETING_ORDER_BY_DISTANCE" || ct === "TARGETING_RANDOM_LIST") {
+          const team = c.TARGETING_TEAM || "ENEMY";
+          if (team === "ALLY") {
+            const cnt = Number(c.COUNT || 10);
+            resolvedAllies = (activeUnits || units).filter(a => a.alive).slice(0, cnt);
+          } else {
+            resolvedToBoss = true;
+          }
+        } else if (ct === "TARGETING_UNIT_FACTION") {
+          const team = c.TARGETING_TEAM || "ALLY";
+          if (team === "ALLY") {
+            const fac = FACTION_ID_TO_NAME[Number(c.INT_VALUE || 0)] || c.STRING_KEY;
+            resolvedAllies = (activeUnits || units).filter(a => a.alive && (!fac || a.char.faction === fac));
+          } else {
+            resolvedToBoss = true;
+          }
+        } else if (ct === "TARGETING_OWNER" || ct === "TARGETING_AFFECT_SENDER") {
+          if (targetContext === "BOSS" && ct === "TARGETING_OWNER") resolvedToBoss = true;
+          else resolvedAllies = [caster];
+        } else if (ct === "TARGETING_DISTANCE") {
+          if (c.TARGETING_TEAM === "ALLY" && caster) {
+            // 3D melee radius around caster: only units matching rangeType stand within 3m (FAR allies stand ~15m away!)
+            resolvedAllies = (activeUnits || units).filter(a => a.alive && (a === caster || a.char.rangeType === caster.char.rangeType));
+          } else {
+            resolvedToBoss = true;
+          }
+        } else if (ct === "TARGETING_SKILL" || ct === "TARGETING_POSITION_SKILL") {
+          resolvedToBoss = true;
+        } else if (ct === "TARGETING_TEAM_INDEX" || ct === "TARGETING_FIELD_UNIT") {
+          if (c.TARGETING_TEAM === "ALLY") resolvedAllies = (activeUnits || units).filter(a => a.alive);
+          else resolvedToBoss = true;
+        } else if (ct === "CONDITION_AFFECT_OVERLAP_COUNT") {
+          const aid = String(c.STRING_KEY || "");
+          const cnt = getAffectOverlap(caster, aid);
+          const rhs = Number(c.STRING_VALUE || 0);
+          ok = cmpOp(cnt, c.OPERATOR, rhs);
+        } else if (ct === "CONDITION_TEAM_COUNT" || ct === "CONDITION_TEAM_FACTION_COUNT") {
+          const teamSide = c.STRING_KEY || "ALLY";
+          let count = 0;
+          if (teamSide === "ALLY") {
+            const fac = c.STRING_OPTION;
+            const pool = (!fac && inheritedAllies) ? inheritedAllies : (activeUnits || units);
+            count = pool.filter(a => a.alive && (!fac || a.char.faction === fac)).length;
+          } else {
+            count = 1; // Boss alone
+          }
+          const rhs = Number(c.FLOAT_VALUE ?? c.STRING_VALUE ?? 0);
+          ok = cmpOp(count, c.OPERATOR, rhs);
+        } else if (ct === "CONDITION_AFFECT_TYPE_OVERLAP_COUNT") {
+          // e.g. 1229: ATHANASIA == 0
+          ok = true;
+        } else if (ct === "CONDITION_TAG") {
+          if (String(c.STRING_VALUE) === "INEVITABLE_DEATH") {
+            // 10531: boss won't die, revive/hp-trigger is allowed if INT_VALUE/FLOAT_VALUE == 0
+            ok = Number(c.FLOAT_VALUE || 0) === 0;
+          } else if (String(c.STRING_KEY) === "CUSTOM" && caster?.customTags) {
+            const has = (caster.customTags.get(String(c.STRING_VALUE))?.size || 0) > 0;
+            ok = Number(c.FLOAT_VALUE ?? 1) > 0 ? has : !has;
+          } else {
+            ok = true;
+          }
+        } else if (ct === "CONDITION_CHECK_DISTANCE" || ct === "CONDITION_CHECK_TARGET_DISTANCE") {
+          // e.g. Blarode 10334: ALLY WITHIN 3.0m (<=3 allies -> true when caster is in FRONT with < 3 other melee allies)
+          if (caster && c.TARGETING_TEAM === "ALLY") {
+            const sameRangeOthers = units.filter(a => a.alive && a !== caster && a.char.rangeType === caster.char.rangeType).length;
+            ok = sameRangeOthers <= 2;
+          } else {
+            ok = true;
+          }
+        } else if (ct === "FAIL") {
+          ok = false;
+        }
+      }
+      return { ok, allies: resolvedAllies || [caster], hasExplicitAllies: resolvedAllies !== null, toBoss: resolvedToBoss };
+    };
+
+    // ==================== DAMAGE APPLICATION (WITH BARRIER RULE) ====================
+
+    const applyDamageAcrossBars = (u, sourceKey, perHitRate, optsHit) => {
       let remFrac = 1.0;
       let guard = 0;
       let hitDmg = 0;
+      let hitBarrierDmg = 0;
       let hitLanded = false;
       let hitCrit = false;
       let lastMults = null;
-      const guaranteedHit = !!deterministicHit || !!skillObj?.perfectAccuracy || !!u.char.skills?.passive?.perfectAccuracyAlways;
+      const statsOverride = optsHit?.attackerStatsOverride || getUnitStats(u);
 
-      while (remFrac > 1e-7 && guard < 200) {
+      while (remFrac > 1e-7 && guard < 120) {
         guard++;
         const curState = getBossState();
         const curStats = getEffBossStats(curState);
         const res = DamageCalculator.computeDamage({
-          attackerStats: getUnitStats(u),
+          attackerStats: statsOverride,
           attackerFaction: u.char.faction,
           attackerSlotLevel: u.statInfo.slotLevel,
           targetStats: curStats,
@@ -1009,10 +1411,10 @@
           skillType: sourceKey === "ULTIMATE" ? "ULTIMATE" : (sourceKey === "NORMAL" ? "NORMAL" : "ACTIVE"),
           attackType: u.char.attackType,
           attackRate: perHitRate * remFrac,
-          perfectAccuracy: guaranteedHit,
-          defIgnore: skillObj?._effDefIgnore || 0,
-          resIgnore: skillObj?.resIgnore || 0,
-          guaranteedCrit: !!skillObj?.guaranteedCrit,
+          perfectAccuracy: !!optsHit?.perfectAccuracy,
+          defIgnore: optsHit?.defIgnore || 0,
+          resIgnore: optsHit?.resIgnore || 0,
+          guaranteedCrit: !!optsHit?.guaranteedCrit,
           deterministic,
           rng
         });
@@ -1024,6 +1426,40 @@
         hitLanded = true;
         if (res.critProb >= 0.5) hitCrit = true;
         lastMults = res.multipliers;
+
+        // Règle officielle IG : Les dégâts sur la Barrière du Boss NE COMPTENT PAS dans le score !
+        if (bossShieldHp > 0) {
+          const absorbed = Math.min(bossShieldHp, res.damage);
+          bossShieldHp -= absorbed;
+          barrierDamageAbsorbed += absorbed;
+          hitBarrierDmg += absorbed;
+          u.barrierDamage += absorbed;
+          if (absorbed >= res.damage) {
+            remFrac = 0;
+            continue;
+          }
+          // Reste traverse vers les barres réelles du Boss
+          const remDamage = res.damage - absorbed;
+          if (bossSectionIdx + 1 < sections.length) {
+            const nextReq = sections[bossSectionIdx + 1].req;
+            const need = Math.max(1, nextReq - totalBossDamage);
+            if (remDamage >= need) {
+              const fracUsed = (absorbed + need) / res.damage;
+              hitDmg += need;
+              totalBossDamage += need;
+              remFrac *= (1.0 - fracUsed);
+            } else {
+              hitDmg += remDamage;
+              totalBossDamage += remDamage;
+              remFrac = 0;
+            }
+          } else {
+            hitDmg += remDamage;
+            totalBossDamage += remDamage;
+            remFrac = 0;
+          }
+          continue;
+        }
 
         if (bossSectionIdx + 1 < sections.length) {
           const nextReq = sections[bossSectionIdx + 1].req;
@@ -1044,106 +1480,47 @@
           remFrac = 0;
         }
       }
-      return { hitDmg, hitLanded, hitCrit, lastMults };
+      return { hitDmg, hitBarrierDmg, hitLanded, hitCrit, lastMults };
     };
 
-    const triggerCarpAndCrystalProcs = (attacker, t) => {
-      // Golden Carp Ju proc whenever a Green ally uses a skill
-      if (attacker.char.faction === "Land") {
-        for (const ju of units) {
-          if (!ju.alive || ju.char.id !== "636" || ju.carpMarkCount <= 0) continue;
-          const cp = ju.char.skills.passive.carpMarkSystem;
-          const procRes = applyDamageAcrossBars(ju, "DOT", cp.procAttackRate, null, false);
-          if (procRes.hitLanded) {
-            ju.totalDamage += procRes.hitDmg;
-            ju.damageBySource.DOT += procRes.hitDmg;
-            addBossDebuff("ju_carp_res", t + cp.duration, { dmgDownFromLandRating: -cp.greenResShredPerStack }, cp.maxStacks);
-            for (const ally of units) {
-              if (ally.alive && ally.char.faction === "Land") {
-                const existing = ally.buffs.filter(b => b.key === "ju_carp_atk");
-                if (existing.length < cp.maxStacks) {
-                  ally.buffs.push({ key: "ju_carp_atk", until: t + cp.duration, stats: { attackRating: cp.greenAtkBuffPerStack } });
-                  ally.statsDirty = true;
-                } else {
-                  for (const b of existing) b.until = t + cp.duration;
-                }
-              }
-            }
-          }
-        }
-      }
-    };
-
-    const dealUnitDamage = (u, sourceKey, attackRate, hits, skillObj, t) => {
-      const uStats = getUnitStats(u);
-
-      if (t < bossInvincibleUntil) {
-        if (skillObj?.removesInvincibility || u.char.removesInvincibility) {
-          bossInvincibleUntil = t;
+    const dealUnitDamage = (u, sourceKey, attackRate, hits, hitOpts) => {
+      if (tCurrent < bossInvincibleUntil) {
+        if (hitOpts?.removesInvincibility || u.char.removesInvincibility) {
+          bossInvincibleUntil = tCurrent;
           invincibilityDispelledCount++;
           u.dispelsDone++;
         } else {
           return 0;
         }
       }
-
+      const uStats = hitOpts?.attackerStatsOverride || getUnitStats(u);
       let effRate = attackRate;
-      let defIgnore = Math.max(skillObj?.defIgnore || 0, skillObj?.selfDefIgnore || 0, u.char.skills?.passive?.targetDefIgnore || 0);
-      let resIgnore = Math.max(skillObj?.resIgnore || 0, u.char.skills?.passive?.targetResIgnore || 0);
-      if (skillObj?.bladeBonusRate) effRate += skillObj.bladeBonusRate;
+      let defIgnore = hitOpts?.defIgnore || 0;
+      let guaranteedHit = !!hitOpts?.perfectAccuracy;
 
-      // Princess of Zahard Possession bonuses (respect Rev 4 cap upgrade)
-      if (u.char.skills?.passive?.possessionSystem) {
-        const ps = u.char.skills.passive.possessionSystem;
-        if (u.possessionStacks >= ps.maxStacks) defIgnore = Math.max(defIgnore, ps.defIgnoreAtMax);
-        if (sourceKey !== "NORMAL") {
-          const perBuff = (u.char.id === "629" && u.revTier < 4) ? 0.30 : ps.skillBonusPerBuff;
-          const cap = (u.char.id === "629" && u.revTier < 4) ? 9.0 : ps.skillBonusCap;
-          const buffBonus = Math.min(cap, u.buffs.length * perBuff);
-          effRate += buffBonus;
-        }
-      }
-
-      // Sundance 4p & basicAttackCoefBonus
       if (sourceKey === "NORMAL" && u.ignSet.bonus4p?.normalDefIgnore) {
         defIgnore = Math.max(defIgnore, u.ignSet.bonus4p.normalDefIgnore);
         effRate += (u.ignSet.bonus4p.normalBonusAtkRate || 0);
         if (u.ignSet.bonus4p.normalBossStackBonus) {
           const nb = u.ignSet.bonus4p.normalBossStackBonus;
-          const stacks = Math.min(nb.maxStacks, Math.floor(t / nb.interval));
-          effRate += stacks * nb.ratePerStack;
+          effRate += Math.min(nb.maxStacks, Math.floor(tCurrent / nb.interval)) * nb.ratePerStack;
         }
       }
-      if (sourceKey === "NORMAL" && uStats.normalBonusAtkRate > 0) {
-        effRate += uStats.normalBonusAtkRate;
-      }
-      if (sourceKey === "NORMAL" && uStats.basicAttackCoefBonus > 0) {
-        effRate += uStats.basicAttackCoefBonus;
-      }
-      if (sourceKey !== "NORMAL" && sourceKey !== "DOT" && sourceKey !== "SUMMON" && u.char.skills?.passive?.basicStackSelf?.coefPerStackOnActive) {
-        effRate += u.basicStackCount * u.char.skills.passive.basicStackSelf.coefPerStackOnActive;
-      }
-
-      // Mago 4p defIgnore at max stacks
       if (u.ignSet.bonus4p?.onSelfEnergyDrainStack && u.magoStacks >= u.ignSet.bonus4p.onSelfEnergyDrainStack.maxStacks) {
         defIgnore = Math.max(defIgnore, u.ignSet.bonus4p.onSelfEnergyDrainStack.defIgnoreAtMax);
       }
-
-      // Raihanna 1st hit burst
-      let guaranteedHit = false;
       if (!u.raihannaDone && u.ignSet.bonus4p?.firstHitBurst) {
         u.raihannaDone = true;
         effRate += u.ignSet.bonus4p.firstHitBurst.attackRatingBonus;
         if (u.ignSet.bonus4p.firstHitBurst.guaranteedHit) guaranteedHit = true;
       }
 
-      const effSkill = skillObj ? Object.assign({}, skillObj, { _effDefIgnore: defIgnore, resIgnore }) : { _effDefIgnore: defIgnore, resIgnore };
       const nHits = Math.max(1, hits || 1);
       const perHitRate = effRate / nHits;
       let totalDmg = 0;
 
       for (let h = 0; h < nHits; h++) {
-        const hRes = applyDamageAcrossBars(u, sourceKey, perHitRate, effSkill, guaranteedHit);
+        const hRes = applyDamageAcrossBars(u, sourceKey, perHitRate, Object.assign({}, hitOpts, { defIgnore, perfectAccuracy: guaranteedHit }));
         u.hitsTotal++;
         if (hRes.hitLanded) {
           u.hitsLanded++;
@@ -1175,23 +1552,736 @@
     };
 
     const drainBossEnergy = (caster, amount) => {
-      if (!amount || amount <= 0) return;
+      if (!amount || amount <= 0 || bossArmorState.immuneEnergyDrain) return;
       bossEnergy = Math.max(0, bossEnergy - amount);
       if (caster && caster.ignSet.bonus4p?.onSelfEnergyDrainStack) {
         const ms = caster.ignSet.bonus4p.onSelfEnergyDrainStack;
         if (caster.magoStacks < ms.maxStacks) {
           caster.magoStacks++;
-          addBuff(caster, "mago_crit", 999, { critBonusRating: caster.magoStacks * ms.critBonusPerStack });
+          addUnitBuff(caster, "mago_crit", 999, { critBonusRating: caster.magoStacks * ms.critBonusPerStack });
         }
       }
     };
 
-    const applyBossDamageToUnit = (u, rawDmg, isBossBasic) => {
-      if (!u.alive || tCurrent < u.invincibleUntil || tCurrent < u.untargetableUntil || tCurrent < u.evadeUntil) return;
-      if (u.periodicHitBarrierLeft > 0) {
-        u.periodicHitBarrierLeft--;
+    // ==================== AFFECT & SEQUENCE INTERPRETER ====================
+
+    const executeAffectIds = (affectIdStr, caster, targetContext, sourceKey, statsOverride, depth, targetAlliesOverride = null, forceLifetimeUntil = null) => {
+      if (!affectIdStr || depth > 8) return;
+      const ids = String(affectIdStr).split(",").map(s => s.trim()).filter(Boolean);
+      for (const aid of ids) {
+        executeAffect(aid, caster, targetContext, sourceKey, statsOverride, depth + 1, targetAlliesOverride, forceLifetimeUntil);
+      }
+    };
+
+    const executeAffect = (aid, caster, targetContext, sourceKey, statsOverride, depth, targetAlliesOverride = null, forceLifetimeUntil = null) => {
+      if (depth > 8) return;
+      const g = caster.graph;
+      const aff = resolveAffect(g, aid) || (DB.SKILL_GRAPHS["0"]?.Affects?.[aid] && getAtLevel(DB.SKILL_GRAPHS["0"].Affects[aid], 1));
+      if (!aff) return;
+
+      const at = aff.AFFECT_TYPE || "";
+      const endType = aff.END_TYPE || "";
+      const dur = endType === "INFINITY" || endType === "ETERNITY" ? 999 : Math.max(0.1, Number(aff.END_VALUE || 10));
+      const overlapMax = Number(aff.OVERLAP_LIMIT_CNT || 1);
+
+      // Cond check (CREATE_SELECT_AFFECT evaluates each branch in its own condition list!)
+      let condRes = { ok: true, allies: targetAlliesOverride || [caster], hasExplicitAllies: !!targetAlliesOverride, toBoss: targetContext === "BOSS" && !targetAlliesOverride };
+      if (aff.CONDITION_IDS && aff.CONDITION_IDS !== "0" && at !== "CREATE_SELECT_AFFECT") {
+        const evalRes = evaluateCondition(aff.CONDITION_IDS, caster, targetContext, units, targetAlliesOverride);
+        if (!evalRes.ok) return;
+        condRes = {
+          ok: true,
+          allies: evalRes.hasExplicitAllies ? evalRes.allies : (targetAlliesOverride || evalRes.allies),
+          hasExplicitAllies: evalRes.hasExplicitAllies || !!targetAlliesOverride,
+          toBoss: evalRes.toBoss || (targetContext === "BOSS" && !evalRes.hasExplicitAllies && !targetAlliesOverride)
+        };
+      }
+
+      if (at === "SET_DYNAMIC_ENTRY") {
+        applySetDynamicEntry(g, aff);
         return;
       }
+      if (at === "CREATE_AFFECT" || at === "CREATE_AFFECT_CHANGE_CONDITION") {
+        if (at === "CREATE_AFFECT" && (overlapMax > 1 || (endType === "TIME" && dur >= 0.2))) {
+          caster.affectStacks[aid] = Math.min(overlapMax, getAffectOverlap(caster, aid) + 1);
+          caster.affectUntil[aid] = (endType === "INFINITY" || endType === "ETERNITY") ? 999999 : (tCurrent + dur);
+        }
+        if (at === "CREATE_AFFECT_CHANGE_CONDITION") {
+          const ivKey = `${caster.slotIndex}_chg_${aid}`;
+          if (!caster.intervals.some(x => x.key === ivKey)) {
+            const pollIv = Math.max(0.5, Number(aff.FLOAT_VALUE || 1.0));
+            caster.intervals.push({
+              key: ivKey,
+              interval: pollIv,
+              nextAt: tCurrent + pollIv,
+              until: 999,
+              createIds: aid,
+              targetContext,
+              sourceKey,
+              selfAid: true
+            });
+          }
+        }
+        const countVal = Math.max(1, Number(aff.COUNT_VALUE || 1));
+        const optTgt = aff.STRING_OPTION === "OWNER" ? "OWNER" : (aff.STRING_OPTION === "TARGET" ? "BOSS" : targetContext);
+        if (condRes.hasExplicitAllies && !condRes.toBoss && aff.STRING_OPTION !== "TARGET") {
+          for (let r = 0; r < countVal; r++) {
+            for (const ally of condRes.allies) {
+              executeAffectIds(aff.CREATE_IDS, caster, "ALLY", sourceKey, statsOverride, depth + 1, [ally], forceLifetimeUntil);
+            }
+          }
+        } else {
+          const nextAllies = optTgt === "BOSS" ? null : (aff.STRING_OPTION === "OWNER" && !targetAlliesOverride ? [caster] : targetAlliesOverride);
+          for (let r = 0; r < countVal; r++) {
+            executeAffectIds(aff.CREATE_IDS, caster, condRes.toBoss ? "BOSS" : optTgt, sourceKey, statsOverride, depth + 1, nextAllies, forceLifetimeUntil);
+          }
+        }
+        return;
+      }
+      if (at === "CREATE_SELECT_AFFECT") {
+        // Ex: "(1197,10102),(10102)" -> "(51112,51113)" ou "51112,51113"
+        const rawCreate = String(aff.CREATE_IDS || "");
+        const rawCond = String(aff.CONDITION_IDS || "");
+        const condGroups = rawCond.includes("(")
+          ? [...rawCond.matchAll(/\(([^)]+)\)|([^,()]+)/g)].map(m => m[1] || m[2])
+          : rawCond.split(",").map(s => s.trim());
+        const createGroups = rawCreate.includes("(")
+          ? [...rawCreate.matchAll(/\(([^)]+)\)|([^,()]+)/g)].map(m => m[1] || m[2])
+          : rawCreate.split(",").map(s => s.trim());
+        for (let i = 0; i < Math.min(condGroups.length, createGroups.length); i++) {
+          const r = evaluateCondition(condGroups[i], caster, targetContext, units, targetAlliesOverride);
+          if (r.ok) {
+            const nextAllies = r.hasExplicitAllies ? r.allies : targetAlliesOverride;
+            executeAffectIds(createGroups[i], caster, r.toBoss ? "BOSS" : targetContext, sourceKey, statsOverride, depth + 1, nextAllies, forceLifetimeUntil);
+            break;
+          }
+        }
+        return;
+      }
+      if (at === "CREATE_AFFECT_OVERLAP_COUNT") {
+        const cnt = getAffectOverlap(caster, String(aff.INT_VALUE || ""));
+        const times = Math.min(Math.max(1, cnt), Number(aff.COUNT_VALUE || 10));
+        for (let i = 0; i < times; i++) {
+          executeAffectIds(aff.CREATE_IDS, caster, targetContext, sourceKey, statsOverride, depth + 1, targetAlliesOverride, forceLifetimeUntil);
+        }
+        return;
+      }
+      if (at === "CREATE_AFFECT_INTERVAL" || at === "CREATE_AFFECT_INTERVAL_CONDITION") {
+        const interval = Math.max(0.25, Number(aff.FLOAT_VALUE || 1.0));
+        const key = `${caster.slotIndex}_int_${aid}`;
+        if (!caster.intervals.some(x => x.key === key)) {
+          caster.intervals.push({
+            key,
+            interval,
+            nextAt: tCurrent + interval,
+            until: tCurrent + dur,
+            createIds: aff.CREATE_IDS,
+            condIds: aff.CONDITION_IDS,
+            targetContext,
+            sourceKey
+          });
+        }
+        return;
+      }
+      if (at === "USE_SKILL") {
+        executeSkillById(aff.CREATE_IDS, caster, sourceKey, statsOverride, forceLifetimeUntil);
+        return;
+      }
+      if (at === "USE_SKILL_LINKED_OBJECT") {
+        executeSkillById(aff.CREATE_IDS, caster, sourceKey, statsOverride, forceLifetimeUntil);
+        return;
+      }
+      if (at === "SEND_EVENT") {
+        fireListeners(caster, String(aff.STRING_KEY || "AFFECT_EVENT"));
+        return;
+      }
+      if (at === "REMOVE_AFFECT") {
+        const remIds = String(aff.CREATE_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
+        for (const rId of remIds) {
+          caster.affectStacks[rId] = 0;
+          delete caster.affectUntil[rId];
+          bossAffectStacks[rId] = 0;
+          delete bossAffectUntil[rId];
+          for (const tagSet of caster.customTags.values()) tagSet.delete(rId);
+          for (let bi = caster.buffs.length - 1; bi >= 0; bi--) {
+            if (caster.buffs[bi].key && caster.buffs[bi].key.startsWith(`aff_${caster.slotIndex}_${rId}`)) {
+              caster.buffs.splice(bi, 1);
+              caster.statsDirty = true;
+            }
+          }
+          for (let di = bossDebuffs.length - 1; di >= 0; di--) {
+            if (bossDebuffs[di].key && (bossDebuffs[di].key === `aff_${caster.slotIndex}_${rId}` || (rId === "232414" && bossDebuffs[di].key === `swap_p_${caster.slotIndex}`) || (rId === "232415" && bossDebuffs[di].key === `swap_m_${caster.slotIndex}`))) {
+              bossDebuffs.splice(di, 1);
+              bossStatsDirty = true;
+            }
+          }
+        }
+        return;
+      }
+      if (at === "SHIELD_ATTACK_ADD_DAMAGE") {
+        if (bossShieldHp > 0) {
+          if (String(aff.STRING_VALUE) === "DESTROY") bossShieldHp = 0;
+          else bossShieldHp = Math.max(0, bossShieldHp * 0.25);
+        }
+        return;
+      }
+      if (at === "REMOVE_BUFF_AFFECT" || at === "REMOVE_BUFF_STATE") {
+        const sk = String(aff.STRING_KEY || "");
+        if (targetContext === "BOSS" || (!sk.includes("DEBUFF") && aff.BUFF_TYPE !== "DEBUFF")) {
+          if (tCurrent < bossInvincibleUntil) {
+            bossInvincibleUntil = tCurrent;
+            invincibilityDispelledCount++;
+            caster.dispelsDone++;
+          }
+        }
+        if (sk.includes("DEBUFF")) {
+          caster.stunnedUntil = Math.min(caster.stunnedUntil, tCurrent);
+        }
+        return;
+      }
+      if (at === "ADD_STATE") {
+        const stId = String(aff.CREATE_IDS || "");
+        if (stId === "3") caster.invincibleUntil = Math.max(caster.invincibleUntil, tCurrent + Math.min(dur, 10));
+        else if (stId === "9") caster.ccImmuneUntil = Math.max(caster.ccImmuneUntil, tCurrent + dur);
+        return;
+      }
+      if (at === "ADD_TAGS") {
+        const sv = String(aff.STRING_VALUE || "");
+        if (sv.includes("HIDING") || sv.includes("UNVISIBLE")) {
+          caster.concealedUntil = Math.max(caster.concealedUntil, tCurrent + Math.min(dur, 15));
+        } else if (String(aff.STRING_KEY) === "CUSTOM" && aff.BUFF_TYPE !== "DEBUFF" && sv) {
+          if (!caster.customTags.has(sv)) caster.customTags.set(sv, new Set());
+          caster.customTags.get(sv).add(aid);
+        }
+        return;
+      }
+      if (at === "DAMAGE_EXCHANGE") {
+        // Converts incoming hit to barrier/mitigation on caster
+        caster.shieldHp += Math.round(caster.maxHp * 0.20);
+        return;
+      }
+      if (at === "UNIT_STAT" || at === "UNIT_STAT_OVERLAP" || at === "UNIT_STAT_TEAM" || at === "UNIT_STAT_AFFECT_COUNT") {
+        const { key, val } = parseStatKeyVal(aff.STRING_KEY, aff.STRING_VALUE);
+        if (!key || val === 0) return;
+        const bt = aff.BUFF_TYPE || "";
+        const bKey = `aff_${caster.slotIndex}_${aid}`;
+        const expAt = (endType === "INFINITY" || endType === "ETERNITY") ? 999999 : (tCurrent + dur);
+        if (bt === "DEBUFF" || (bt !== "BUFF" && (targetContext === "BOSS" || condRes.toBoss))) {
+          addBossDebuff(bKey, tCurrent + dur, { [key]: val }, overlapMax);
+          bossAffectStacks[aid] = Math.min(overlapMax, getAffectOverlap(null, aid) + 1);
+          bossAffectUntil[aid] = expAt;
+        } else {
+          const targets = at === "UNIT_STAT_TEAM" ? units.filter(a => a.alive) : (condRes.allies || [caster]);
+          for (const tgt of targets) {
+            addUnitBuff(tgt, `${bKey}_${tgt.slotIndex}`, tCurrent + dur, { [key]: val }, overlapMax);
+          }
+          caster.affectStacks[aid] = Math.min(overlapMax, getAffectOverlap(caster, aid) + 1);
+          caster.affectUntil[aid] = expAt;
+        }
+        return;
+      }
+      if (at === "UNIT_STAT_BUFF_SWAP") {
+        // Ex: Blarode 232414/232415 lowers target phys/mag res to 0
+        if (aff.BUFF_TYPE === "DEBUFF" || targetContext === "BOSS") {
+          const optStat = String(aff.STRING_OPTION || "");
+          if (optStat === "physicalResistRating") addBossDebuff(`swap_p_${caster.slotIndex}`, tCurrent + dur, { swapZeroPhysRes: 1 }, 1);
+          else if (optStat === "magicResistRating") addBossDebuff(`swap_m_${caster.slotIndex}`, tCurrent + dur, { swapZeroMagicRes: 1 }, 1);
+        }
+        return;
+      }
+      if (at === "UNIT_STAT_CONNECTED") {
+        // Albelda Spirit Link: shares caster ATK/stats with resolved ally
+        const { key, val } = parseStatKeyVal(aff.STRING_KEY, aff.STRING_VALUE);
+        const factor = Math.abs(val) > 0 ? Math.abs(val) : 1.0;
+        const targets = condRes.allies || units.filter(a => a.alive && a !== caster);
+        for (const tgt of targets) {
+          if (tgt === caster) continue;
+          const addAtk = Math.round(caster.statInfo.baseCombatAttack * factor);
+          addUnitBuff(tgt, `conn_${caster.slotIndex}_${aid}`, tCurrent + Math.min(dur, 12), { attack: addAtk }, 1);
+          void key;
+        }
+        return;
+      }
+      if (at === "UNIT_STAT_ADD") {
+        const sk = String(aff.STRING_KEY || "");
+        const { val } = parseNumericValue(aff.STRING_VALUE);
+        if (sk === "currEnergy") {
+          if (val < 0 && (targetContext === "BOSS" || condRes.toBoss)) {
+            drainBossEnergy(caster, Math.abs(val));
+          } else if (val > 0) {
+            const targets = condRes.allies || [caster];
+            for (const tgt of targets) {
+              tgt.energy = Math.min(CFG.MAX_ENERGY, tgt.energy + val);
+            }
+          }
+        } else if (sk === "currHealth" && val > 0) {
+          const targets = condRes.allies || [caster];
+          for (const tgt of targets) {
+            tgt.hp = Math.min(tgt.maxHp, tgt.hp + Math.round(val));
+          }
+        }
+        return;
+      }
+      if (at.startsWith("DOT")) {
+        const { val } = parseNumericValue(aff.STRING_VALUE);
+        const sk = String(aff.STRING_KEY || "attack");
+        if (val < 0) {
+          // Heal (-400% attack, -100% health, etc.)
+          const healBase = sk === "health" ? caster.maxHp : getUnitStats(caster).attack;
+          const healAmt = Math.round(healBase * Math.abs(val));
+          const targets = condRes.allies || [caster];
+          for (const tgt of targets) {
+            if (!tgt.alive) continue;
+            tgt.hp = Math.min(tgt.maxHp, tgt.hp + healAmt);
+            caster.healingDone += healAmt;
+          }
+          return;
+        }
+        // Offensive DOT or instant bonus hit against Boss
+        let atkCoef = val;
+        if (sk === "health" && aff.STRING_OPTION === "TARGET") {
+          // % target HP on Boss is capped (e.g. max ~1000% caster ATK)
+          atkCoef = Math.min(10.0, val * 15.0);
+        } else if (sk === "defense") {
+          atkCoef = val * (getUnitStats(caster).defense / Math.max(1, getUnitStats(caster).attack));
+        }
+        if (dur <= 0.35) {
+          dealUnitDamage(caster, sourceKey === "NORMAL" ? "NORMAL" : (sourceKey === "SUMMON" ? "SUMMON" : "DOT"), atkCoef, 1, {
+            attackerStatsOverride: statsOverride,
+            perfectAccuracy: true
+          });
+        } else {
+          // Multi-second DoT: tick every 1.0s
+          const dotKey = `${caster.slotIndex}_dot_${aid}`;
+          const existing = caster.dots.find(x => x.key === dotKey);
+          if (existing && overlapMax > 1) {
+            existing.stacks = Math.min(overlapMax, existing.stacks + 1);
+            existing.until = Math.max(existing.until, tCurrent + dur);
+          } else if (existing) {
+            existing.until = Math.max(existing.until, tCurrent + dur);
+          } else {
+            caster.dots.push({
+              key: dotKey,
+              ratePerTick: atkCoef,
+              interval: 1.0,
+              nextAt: tCurrent + 1.0,
+              until: tCurrent + dur,
+              stacks: 1,
+              statsOverride
+            });
+          }
+        }
+        return;
+      }
+      if (at === "SKILL_DATA_CONSTANT") {
+        // Reduce cooldowns (e.g. 656932 active1,active2 by -2.0s)
+        const sk = String(aff.STRING_KEY || "");
+        if (sk === "UPDATE_COOL_TIME") {
+          if (String(aff.STRING_VALUE) === "COOL_TIME") {
+            caster.cdActive1 = tCurrent;
+            caster.cdActive2 = tCurrent;
+          } else {
+            const delta = Math.abs(parseFloat(aff.STRING_VALUE_SECOND || aff.STRING_VALUE || 0));
+            if (delta > 0) {
+              const tgtSkills = String(aff.STRING_OPTION_SECOND || "active1,active2");
+              if (tgtSkills.includes("active1")) caster.cdActive1 = Math.max(tCurrent, caster.cdActive1 - delta);
+              if (tgtSkills.includes("active2")) caster.cdActive2 = Math.max(tCurrent, caster.cdActive2 - delta);
+            }
+          }
+        }
+        return;
+      }
+      if (at === "OBSERVATION_HP" || at === "OBSERVATION_HP_COMPLEX") {
+        // Fatal survival trigger or HP threshold reaction (only for owner/ally)
+        const threshPct = Math.abs(parseNumericValue(aff.STRING_VALUE).val);
+        const triggersInvulnOrHeal = String(aff.CREATE_IDS || "").split(",").map(s => resolveAffect(g, s.trim())).filter(Boolean);
+        const savesLife = triggersInvulnOrHeal.some(x => x.AFFECT_TYPE === "ADD_STATE" && String(x.CREATE_IDS) === "3") ||
+          triggersInvulnOrHeal.some(x => x.AFFECT_TYPE === "DOT" && String(x.STRING_VALUE || "").startsWith("-"));
+        if (savesLife) {
+          caster.obsHpTriggers.push({ id: aid, threshPct, used: false, createIds: aff.CREATE_IDS });
+        }
+        return;
+      }
+      if (at === "LISTENER_ACTIVATE_TYPE" || at === "LISTENER_ACTIVATE_TYPE_COUNT") {
+        const evt = String(aff.STRING_KEY || "");
+        if (evt && aff.CREATE_IDS) {
+          const oneShot = endType === "LISTENER_ACTIVATE";
+          if (!oneShot && caster.listeners.some(l => l.id === aid)) return;
+          caster.listeners.push({
+            id: aid,
+            event: evt,
+            createIds: aff.CREATE_IDS,
+            statsOverride,
+            endOnActivate: oneShot,
+            until: (endType === "INFINITY" || endType === "ETERNITY" || oneShot) ? 9999 : (tCurrent + dur)
+          });
+        }
+        return;
+      }
+      if (at === "DUMMY") {
+        caster.affectStacks[aid] = Math.min(overlapMax, getAffectOverlap(caster, aid) + 1);
+        caster.affectUntil[aid] = (endType === "INFINITY" || endType === "ETERNITY") ? 999999 : (tCurrent + dur);
+      }
+    };
+
+    const spawnSummonUnit = (resId, optStr, startAffectStr, caster, sourceKey) => {
+      const sumInfo = DB.SUMMONS[String(resId)];
+      const kv = parseOptionKv(optStr);
+      const inherit = kv.inheritance_value ? Number(kv.inheritance_value) : 1.0;
+
+      // Determine lifetime from START_AFFECT UNIT_STAT_CONSTANT currHealth=0 (AFFECT_END_TIME)
+      let lifetime = 10.0;
+      const startAffIds = String(startAffectStr || "").split(",").map(s => s.trim()).filter(Boolean);
+      const nonLifetimeStartAffs = [];
+      for (const sa of startAffIds) {
+        const aObj = resolveAffect(caster.graph, sa);
+        if (!aObj) continue;
+        if (aObj.AFFECT_TYPE === "UNIT_STAT_CONSTANT" && aObj.STRING_KEY === "currHealth" && Number(aObj.STRING_VALUE) === 0 && Number(aObj.END_VALUE) > 0) {
+          lifetime = Number(aObj.END_VALUE);
+        } else {
+          nonLifetimeStartAffs.push(sa);
+        }
+      }
+
+      // Snapshot live caster stats scaled by inheritance_value (#inheritance_value:1.2 on Blue Marlin!)
+      const liveStats = Object.assign({}, getUnitStats(caster));
+      if (inherit !== 1.0) {
+        liveStats.attack = Math.round(liveStats.attack * inherit);
+        liveStats.defense = Math.round(liveStats.defense * inherit);
+      }
+
+      const isTargetableUnit = Boolean(
+        sumInfo && sumInfo.type === "SUMMONED_UNIT" && !String(sumInfo.startTags || "").includes("DONT_TARGETING")
+      );
+      if (isTargetableUnit) {
+        // Avoid unbounded overlap for permanent targetable minions (Traumerei 1..2 active minions)
+        caster.activeSummons = caster.activeSummons.filter(s => s.until > tCurrent && String(s.resId) !== String(resId));
+      }
+
+      const untilTs = tCurrent + lifetime;
+      const hasDieListener = nonLifetimeStartAffs.some(sa => resolveAffect(caster.graph, sa)?.AFFECT_TYPE === "EVENT_LISTENER");
+      if (hasDieListener || (resId && String(resId) !== "0")) {
+        caster.activeSummons.push({
+          resId: String(resId),
+          until: untilTs,
+          isTargetable: isTargetableUnit,
+          statsSnapshot: liveStats,
+          sourceKey,
+          fireExpireEvent: hasDieListener
+        });
+      }
+
+      const sKeyForSummon = sourceKey === "ULTIMATE" ? "ULTIMATE" : "SUMMON";
+      if (nonLifetimeStartAffs.length > 0) {
+        executeAffectIds(nonLifetimeStartAffs.join(","), caster, "BOSS", sKeyForSummon, liveStats, 0, null, untilTs);
+      }
+
+      // Include SUMMONED_UNIT / SUMMONED_OBJECT skills from character_info_battle!
+      if (sumInfo?.skills?.slot1?.length) {
+        for (const sk of sumInfo.skills.slot1) executeSkillById(String(sk), caster, "SUMMON", liveStats, untilTs);
+      } else if (sumInfo?.skills?.normal?.length && !nonLifetimeStartAffs.length) {
+        for (const sk of sumInfo.skills.normal) executeSkillById(String(sk), caster, "SUMMON", liveStats, untilTs);
+      }
+    };
+
+    const executeSequence = (seqId, caster, sourceKey, statsOverride, forceLifetimeUntil) => {
+      const g = caster.graph;
+      const seq = g.Sequences?.[String(seqId)];
+      if (!seq) return;
+      const st = seq.SEQUENCE_TYPE || "";
+
+      if (seq.CONDITION_IDS && seq.CONDITION_IDS !== "0") {
+        const cRes = evaluateCondition(seq.CONDITION_IDS, caster, "BOSS", units);
+        if (!cRes.ok) return;
+      }
+
+      if (st === "CREATE_AFFECT") {
+        executeAffectIds(seq.CREATE_IDS, caster, "BOSS", sourceKey, statsOverride, 0);
+        return;
+      }
+      if (st === "PARALLEL" || st === "SEQUENCE" || st === "FIT_TO_ONE_SIDE_PARALLEL") {
+        for (const subId of String(seq.CREATE_IDS || "").split(",").map(s => s.trim()).filter(Boolean)) {
+          // Si c'est un dash boucle type Blue Marlin (51312 = MOVE + 51314 dur=0.3333), l'enregistrer périodiquement!
+          const subSeq = g.Sequences?.[subId];
+          if (subSeq && subSeq.SEQUENCE_TYPE === "ATTACK_NORMAL" && Number(subSeq.DURATION_TIME) <= 0.6 && forceLifetimeUntil && forceLifetimeUntil > tCurrent + 1.0) {
+            // Execute loop of dash attack over summon lifetime (~1.1s per dash-and-attack pass, matching MOVE+LOOP)
+            const stepDur = Math.max(0.75, Number(subSeq.DURATION_TIME || 0.35) * 2.2);
+            caster.activeZones.push({
+              until: forceLifetimeUntil,
+              interval: stepDur,
+              nextAt: tCurrent + stepDur,
+              seqId: subId,
+              hitInfoIdx: 0,
+              sourceKey: "SUMMON",
+              statsOverride
+            });
+          }
+          executeSequence(subId, caster, sourceKey, statsOverride, forceLifetimeUntil);
+        }
+        return;
+      }
+      if (st === "SELECTOR" || st === "RANDOM_SELECTOR") {
+        const subs = String(seq.CREATE_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
+        if (subs[0]) executeSequence(subs[0], caster, sourceKey, statsOverride, forceLifetimeUntil);
+        return;
+      }
+
+      // ATTACK_NORMAL / ATTACK_MULTI
+      const hits = seq.HIT_INFOS || [];
+      const objs = seq.CREATE_OBJECT_INFOS || [];
+
+      // 1. Spawn any UNIT / UNIT_TARGET children inside CREATE_OBJECT_INFOS
+      for (const co of objs) {
+        if ((co.t === "UNIT" && co.res) || (co.t === "UNIT_TARGET" && co.sa)) {
+          spawnSummonUnit(co.res || "0", co.opt, co.sa, caster, sourceKey);
+        }
+      }
+
+      // 2. Analyze hitboxes & missiles for periodic zones vs discrete multi-hits
+      const periodicGroups = new Map();
+      const discreteObjs = [];
+
+      for (let oi = 0; oi < objs.length; oi++) {
+        const co = objs[oi];
+        if (co.t === "UNIT" || co.t === "UNIT_TARGET" || Number(co.sd) >= 900) continue;
+        const hi = Number(co.hi || 0);
+        const optKv = parseOptionKv(co.opt);
+        const tickCd = Number(optKv.HIT_GROUP_COOLTIME || optKv.HIT_COOLTIME || 0);
+        if (tickCd > 0) {
+          const grpKey = co.hg ? `hg_${co.hg}` : `hi_${hi}`;
+          const startT = Number(co.s || 0);
+          const endT = Math.max(Number(co.e || seq.DURATION_TIME || 1), startT + tickCd);
+          const prev = periodicGroups.get(grpKey);
+          if (!prev) {
+            periodicGroups.set(grpKey, { startT, endT, tickCd, hi });
+          } else {
+            prev.startT = Math.min(prev.startT, startT);
+            prev.endT = Math.max(prev.endT, endT);
+          }
+        } else {
+          discreteObjs.push({ co, hi, optKv });
+        }
+      }
+
+      discreteObjs.sort((a, b) => Number(a.co.s || 0) - Number(b.co.s || 0));
+      const discreteHits = [];
+      const groupWindowEnd = new Map();
+      for (const { co, hi, optKv } of discreteObjs) {
+        const sT = Number(co.s || 0);
+        const eT = Math.max(sT + 0.05, Number(co.e || sT + 0.1));
+        if (optKv.ONLY_CHECK_TARGET) {
+          const seenKey = `oct_${co.hg || 0}_${hi}_${Math.round(sT * 20)}`;
+          if (!groupWindowEnd.has(seenKey)) {
+            groupWindowEnd.set(seenKey, 1);
+            discreteHits.push(hi);
+          }
+          continue;
+        }
+        const grpKey = `${co.hg || 0}_${hi}`;
+        const prevEnd = groupWindowEnd.get(grpKey);
+        // Same HitGroup (no HIT_GROUP_COOLTIME) hits boss once per disjoint temporal wave (fixes Endorsi 10x laser sweep & 4x fan missiles + Marlin 3x circle)
+        if (prevEnd === undefined || sT >= prevEnd - 0.02) {
+          discreteHits.push(hi);
+          groupWindowEnd.set(grpKey, eT);
+        }
+      }
+
+      // Execute periodic hit zones (e.g. 51111 Slowest Spear every 0.5s for 15s, 653303 White sword every 1.0s for 15s!)
+      for (const pg of periodicGroups.values()) {
+        const hiObj = hits[pg.hi];
+        if (!hiObj) continue;
+        const zoneEnd = forceLifetimeUntil ? Math.min(forceLifetimeUntil, tCurrent + pg.endT) : (tCurrent + pg.endT);
+        // Premier tick immédiat au START_TIME
+        applyHitInfo(hiObj, caster, sourceKey, statsOverride);
+        caster.activeZones.push({
+          until: zoneEnd,
+          interval: pg.tickCd,
+          nextAt: tCurrent + pg.tickCd,
+          seqId,
+          hitInfoIdx: pg.hi,
+          sourceKey,
+          statsOverride
+        });
+      }
+
+      // Execute discrete hits (only for HIT_INFOS not already covered by periodicGroups)
+      const coveredHi = new Set([...periodicGroups.values()].map(x => x.hi));
+      if (discreteHits.length > 0) {
+        for (const hiIdx of discreteHits) {
+          if (coveredHi.has(hiIdx)) continue;
+          const hiObj = hits[hiIdx];
+          if (hiObj) applyHitInfo(hiObj, caster, sourceKey, statsOverride);
+        }
+      } else if (hits.length > 0 && objs.every(o => o.t === "UNIT" || o.t === "UNIT_TARGET")) {
+        // Sequence with direct HIT_INFOS without explicit hitbox objects
+        for (let i = 0; i < hits.length; i++) {
+          if (!coveredHi.has(i)) applyHitInfo(hits[i], caster, sourceKey, statsOverride);
+        }
+      }
+    };
+
+    const applyHitInfo = (hiObj, caster, sourceKey, statsOverride) => {
+      if (!hiObj) return;
+      if (hiObj.CONDITION_IDS && hiObj.CONDITION_IDS !== "0") {
+        const cRes = evaluateCondition(hiObj.CONDITION_IDS, caster, "BOSS", units);
+        if (!cRes.ok) return;
+      }
+
+      // BEFORE_AFFECT_IDS
+      if (hiObj.BEFORE_AFFECT_IDS) {
+        const bids = String(hiObj.BEFORE_AFFECT_IDS).split(",").map(s => s.trim()).filter(Boolean);
+        const btgts = String(hiObj.BEFORE_AFFECT_TARGETS || "").split(",").map(s => s.trim());
+        for (let i = 0; i < bids.length; i++) {
+          const tgtCtx = btgts[i] === "SENDER" ? "ALLY" : (hiObj.TARGETING_TEAM === "OWNER" ? "ALLY" : "BOSS");
+          executeAffect(bids[i], caster, tgtCtx, sourceKey, statsOverride, 0);
+        }
+      }
+
+      const rate = Number(hiObj.ATTACK_RATE || 0);
+      if (rate > 0 && hiObj.TARGETING_TEAM !== "ALLY" && hiObj.TARGETING_TEAM !== "OWNER") {
+        dealUnitDamage(caster, sourceKey, rate, 1, { attackerStatsOverride: statsOverride, perfectAccuracy: sourceKey === "ULTIMATE" });
+      }
+
+      // AFTER_AFFECT_IDS (NB: OWNER = la cible touchée, SENDER = le lanceur)
+      if (hiObj.AFTER_AFFECT_IDS) {
+        const aids = String(hiObj.AFTER_AFFECT_IDS).split(",").map(s => s.trim()).filter(Boolean);
+        const atgts = String(hiObj.AFTER_AFFECT_TARGETS || "").split(",").map(s => s.trim());
+        for (let i = 0; i < aids.length; i++) {
+          const tgtRole = atgts[i] || "OWNER";
+          const tgtCtx = tgtRole === "SENDER" ? "ALLY" : (hiObj.TARGETING_TEAM === "ENEMY" ? "BOSS" : "ALLY");
+          executeAffect(aids[i], caster, tgtCtx, sourceKey, statsOverride, 0);
+        }
+      }
+    };
+
+    const executeSkillById = (skillId, caster, sourceKeyOverride, statsOverride, forceLifetimeUntil) => {
+      if (!skillId) return;
+      const g = caster.graph;
+      const sk = g.Skills?.[String(skillId)];
+      if (!sk || String(sk.ENABLE) === "0") return;
+      const st = sk.SKILL_TYPE || "";
+      const sKey = st === "NONE_ULTIMATE"
+        ? "ULTIMATE"
+        : (sourceKeyOverride || (st === "ULTIMATE" ? "ULTIMATE" : (st === "NORMAL" ? "NORMAL" : "ACTIVE1")));
+      const seqIds = String(sk.SEQUENCE_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
+      for (const qid of seqIds) {
+        executeSequence(qid, caster, sKey, statsOverride, forceLifetimeUntil);
+      }
+    };
+
+    const fireListeners = (caster, eventName) => {
+      if (caster._firingListener) return;
+      caster._firingListener = true;
+      try {
+        const toRun = [];
+        for (let i = caster.listeners.length - 1; i >= 0; i--) {
+          const lst = caster.listeners[i];
+          if (lst.until !== undefined && tCurrent >= lst.until) {
+            caster.listeners.splice(i, 1);
+            continue;
+          }
+          if (lst.event.includes(eventName)) {
+            toRun.push(lst);
+            if (lst.endOnActivate) caster.listeners.splice(i, 1);
+          }
+        }
+        for (const lst of toRun) {
+          executeAffectIds(lst.createIds, caster, "ALLY", "PASSIVE", lst.statsOverride, 0);
+        }
+      } finally {
+        caster._firingListener = false;
+      }
+    };
+
+    // ==================== INITIALISATION COMBAT t = 0 ====================
+
+    // 1. Exécuter les START skills débloqués (EE 0/10/20/30 + Rév. 4..8) -> SET_DYNAMIC_ENTRY & passifs init
+    for (const u of units) {
+      const eeMap = u.char.ciSkills?.eeSkills || {};
+      for (const [reqLv, skId] of Object.entries(eeMap)) {
+        if (u.eeLv >= Number(reqLv)) executeSkillById(skId, u, "PASSIVE");
+      }
+      const revList = u.char.ciSkills?.revSkills || [];
+      for (let rIdx = 0; rIdx < revList.length; rIdx++) {
+        if (u.revTier >= 4 + rIdx) executeSkillById(revList[rIdx], u, "PASSIVE");
+      }
+
+      // Lire temps de recharge & durée d'attaque normale réels du graphe muté!
+      const a1 = u.active1Id && u.graph.Skills?.[u.active1Id];
+      if (a1) {
+        u.cdActive1Base = Math.max(3.0, Number(a1.COOL_TIME || 20));
+        const scd1 = Number(a1.START_COOL_TIME || 0);
+        u.cdActive1 = Math.max(0.5, u.cdActive1Base - scd1);
+        u.epGainA1 = Number(a1.GET_EP || CFG.DEFAULT_ACTIVE_GET_ENERGY);
+      }
+      const a2 = u.active2Id && u.graph.Skills?.[u.active2Id];
+      if (a2) {
+        u.cdActive2Base = Math.max(3.0, Number(a2.COOL_TIME || 20));
+        const scd2 = Number(a2.START_COOL_TIME || 0);
+        u.cdActive2 = Math.max(1.0, u.cdActive2Base - scd2);
+        u.epGainA2 = Number(a2.GET_EP || CFG.DEFAULT_ACTIVE_GET_ENERGY);
+      }
+      const norm = u.normalId && u.graph.Skills?.[u.normalId];
+      if (norm) {
+        const nSeqId = String(norm.SEQUENCE_IDS || "").split(",")[0];
+        const nSeq = nSeqId && u.graph.Sequences?.[nSeqId];
+        u.normalAnimDur = Math.max(0.8, Math.min(3.5, Number(nSeq?.DURATION_TIME || 1.2)));
+      }
+    }
+
+    // 2. Exécuter les PASSIFS initiaux des alliés (à t=0) + IW sets t=0
+    for (const u of units) {
+      if (u.passiveId) executeSkillById(u.passiveId, u, "PASSIVE");
+      if (u.ignSet.bonus4p?.rowBarrierPulse) {
+        const rp = u.ignSet.bonus4p.rowBarrierPulse;
+        for (const ally of units) {
+          if (ally.row === u.row) {
+            ally.shieldHp += Math.round(u.maxHp * rp.shieldMaxHpRatio);
+            addUnitBuff(ally, "runda_row", rp.duration, rp.stats, 1);
+          }
+        }
+      }
+      if (u.ignSet.bonus4p?.rowBarrierPierce) {
+        const cp = u.ignSet.bonus4p.rowBarrierPierce;
+        for (const ally of units) {
+          if (ally.row === u.row) {
+            ally.shieldHp += Math.round(u.statInfo.total.attack * cp.shieldAtkRate);
+            addUnitBuff(ally, "capelinel_row", cp.duration, cp.allyStats, 1);
+          }
+        }
+        addBossDebuff("capelinel_boss", cp.duration, cp.bossStats, 1);
+      }
+      if (u.ignSet.bonus4p?.backBarrierPulse && u.row === "BACK") {
+        const bp = u.ignSet.bonus4p.backBarrierPulse;
+        for (const ally of units) {
+          if (ally.row === "BACK") {
+            ally.shieldHp += Math.round(u.statInfo.total.attack * bp.shieldAtkRate);
+            addUnitBuff(ally, "doris_back", bp.duration, bp.stats, 1);
+          }
+        }
+      }
+    }
+
+    // 3. Initialiser le passif réel du Boss (ex: 10551401 Zygaena / 10621401 Eel / 7004401 Data Gustang)
+    if (bossGraph) {
+      for (const pId of bossConfig.bossCiSkills?.passive || []) {
+        const pSk = bossGraph.Skills?.[pId];
+        for (const qid of String(pSk?.SEQUENCE_IDS || "").split(",").filter(Boolean)) {
+          const seqObj = bossGraph.Sequences?.[qid];
+          for (const aid of String(seqObj?.CREATE_IDS || "").split(",").filter(Boolean)) {
+            const aff = bossGraph.Affects?.[aid];
+            if (!aff) continue;
+            if (aff.AFFECT_TYPE === "ADD_TAGS" && String(aff.STRING_VALUE).includes("DONT_ENERGY_DECREASE")) {
+              bossArmorState.immuneEnergyDrain = true;
+              bossArmorState.noEnergyFromNormal = true;
+            }
+          }
+        }
+      }
+    }
+
+    const applyBossDamageToUnit = (u, rawDmg, isBossBasic) => {
+      if (!u.alive || tCurrent < u.invincibleUntil || tCurrent < u.untargetableUntil || tCurrent < u.evadeUntil) return;
       if (u.hitBarrier > 0) {
         u.hitBarrier--;
         return;
@@ -1200,46 +2290,38 @@
         if (rng() < u.ignSet.bonus4p.basicEvaBonus) return;
       }
       let dmg = rawDmg;
-      const soak = u.char.skills?.passive?.spawnsPermanentSummon?.damageSoakRatio || 0;
-      if (soak > 0) dmg = Math.round(dmg * (1 - clamp(soak, 0, 0.85)));
-      if (u.char.skills?.passive?.damageTakenCapMaxHp) {
-        dmg = Math.min(dmg, Math.round(u.maxHp * u.char.skills.passive.damageTakenCapMaxHp));
-      }
       if (u.shieldHp > 0) {
         const absorbed = Math.min(u.shieldHp, dmg);
         u.shieldHp -= absorbed;
         dmg -= absorbed;
         if (u.shieldHp <= 0) {
           u.shieldHp = 0;
-          let removedShieldBuff = false;
           let hadDoris = false;
           for (let i = u.buffs.length - 1; i >= 0; i--) {
             const k = u.buffs[i].key;
             if (k === "runda_row" || k === "capelinel_row" || k === "doris_back") {
               if (k === "doris_back") hadDoris = true;
               u.buffs.splice(i, 1);
-              removedShieldBuff = true;
+              u.statsDirty = true;
             }
           }
-          if (removedShieldBuff) u.statsDirty = true;
           if (hadDoris) {
             drainBossEnergy(u, 300);
             if (units.some(x => x.alive && x.row === "BACK" && x.ignSet.id === "doris" && x.ignSet.soulLv >= 30)) {
               for (const ally of units) {
-                if (ally.alive && ally.row === "BACK") {
-                  addBuff(ally, "doris_break_30", tCurrent + 8.0, { attackHaste: 20 });
-                }
+                if (ally.alive && ally.row === "BACK") addUnitBuff(ally, "doris_break_30", tCurrent + 8.0, { attackHaste: 20 });
               }
             }
           }
         }
       }
       if (dmg <= 0) return;
+
       u.hp -= dmg;
       u.damageTaken += dmg;
       u.energy = Math.min(CFG.MAX_ENERGY, u.energy + CFG.ENERGY_DAMAGE);
 
-      // Bari 4p & Bergamot 4p HP thresholds
+      // Bari 4p & Bergamot 4p
       const hpRatio = u.hp / Math.max(1, u.maxHp);
       if (u.ignSet.bonus4p?.hpThresholds && u.hp > 0) {
         const ht = u.ignSet.bonus4p.hpThresholds;
@@ -1250,52 +2332,38 @@
       if (u.ignSet.bonus4p?.fullHealBelow30 && !u.bergamotDone && u.hp > 0 && hpRatio <= 0.30) {
         u.bergamotDone = true;
         u.hp = u.maxHp;
-        if (u.ignSet.bonus4p.postTriggerStats) addBuff(u, "bergamot_4p", 999, u.ignSet.bonus4p.postTriggerStats);
+        if (u.ignSet.bonus4p.postTriggerStats) addUnitBuff(u, "bergamot_4p", 999, u.ignSet.bonus4p.postTriggerStats);
       }
 
-      // Fatal damage saves (Robadon Essence, Yihwa Life Flame, Yirang Life Flame, Self Revive)
       if (u.hp <= 0) {
-        if (u.lifeFlames > 0) {
-          u.lifeFlames--;
-          u.hp = Math.round(u.maxHp * (u.char.skills.passive.lifeFlameHealRatio || 0.80));
-          u.invincibleUntil = tCurrent + (u.char.skills.passive.lifeFlameInvuln || 2.0);
+        // Check OBSERVATION_HP lethal save from real hero graph (Edahn EX 51501, Yirang, Albelda, etc.)
+        const availSave = u.obsHpTriggers.find(o => !o.used);
+        if (availSave) {
+          availSave.used = true;
+          u.hp = Math.round(u.maxHp * 0.60);
+          executeAffectIds(availSave.createIds, u, "ALLY", "PASSIVE", null, 0);
           return;
         }
-        for (const saviour of units) {
-          if (!saviour.alive || saviour.allyLifeFlames <= 0) continue;
-          if (saviour.slotIndex !== u.slotIndex) {
-            saviour.allyLifeFlames--;
-            u.hp = Math.round(u.maxHp * (saviour.char.skills.passive.allyLifeFlameHealMaxHp || 0.40));
-            u.invincibleUntil = Math.max(u.invincibleUntil, tCurrent + (saviour.char.skills.passive.allyLifeFlameInvuln || 2.0));
-            return;
-          }
-        }
-        if (u.selfReviveLeft > 0) {
-          u.selfReviveLeft--;
-          u.hp = Math.round(u.maxHp * 0.50);
-          u.invincibleUntil = tCurrent + u.char.skills.passive.selfReviveInvuln;
-          return;
-        }
-        if (u.char.skills?.passive?.immortalWhileGreenAllyAlive && units.some(a => a.alive && a.slotIndex !== u.slotIndex && a.char.faction === "Land")) {
-          u.hp = 1;
-          return;
-        }
+        fireListeners(u, "BEFORE_DYING");
         u.hp = 0;
         u.alive = false;
         u.diedAt = tCurrent;
       }
     };
 
+    // ==================== BOUCLE PRINCIPALE DE COMBAT (0..90s) ====================
+
     const timeline = [];
     let nextTimelineAt = 0;
-    let tCurrent = 0;
+    let nextZygaenaTickAt = bossConfig.bossCharId === "10551" ? 10.0 : 999;
+    let zygaenaDebuffStacks = 0;
     const steps = Math.round(duration / dt);
 
     for (let step = 0; step <= steps; step++) {
       const t = +(step * dt).toFixed(2);
       tCurrent = t;
 
-      // Expire buffs & debuffs
+      // Expiration buffs/debuffs
       let debuffRemoved = false;
       for (let i = bossDebuffs.length - 1; i >= 0; i--) {
         if (bossDebuffs[i].until <= t) {
@@ -1315,12 +2383,40 @@
           }
         }
         if (bChanged) u.statsDirty = true;
+        if (u.activeSummons.length > 0) {
+          let firedDie = false;
+          const kept = [];
+          for (const sm of u.activeSummons) {
+            if (sm.until > t) kept.push(sm);
+            else if (sm.fireExpireEvent) firedDie = true;
+          }
+          u.activeSummons = kept;
+          if (firedDie) fireListeners(u, "AFFECT_EVENT");
+        }
       }
 
       const bState = getBossState();
       const bStats = getEffBossStats(bState);
 
-      // Boss Invincibility / CC / Energy Drain / Attacks
+      // Zygaena 10s passive (10551410: +400 EP & stackable -20% ATK / -10 Haste / -10 AttackHaste!)
+      if (t >= nextZygaenaTickAt) {
+        bossEnergy = Math.min(1000, bossEnergy + 400);
+        if (zygaenaDebuffStacks < 10) {
+          zygaenaDebuffStacks++;
+          for (const ally of units) {
+            if (ally.alive) addUnitBuff(ally, `zyg_deb_${ally.slotIndex}`, 999, { attackRating: -0.20, haste: -10, attackHaste: -10 }, 99);
+          }
+        }
+        nextZygaenaTickAt = t + 10.0;
+      }
+
+      // Boss Barrier (SimulatorShield - absorbé hors Boss Score)
+      if (t >= nextBossShieldAt && bossConfig.bossHpShieldRatio > 0) {
+        bossShieldHp = Math.round(bStats.attack * bossConfig.bossHpShieldRatio * 200);
+        nextBossShieldAt = t + bossConfig.bossHpShieldInterval;
+      }
+
+      // Boss Invincibility / CC / Attacks
       if (t >= nextBossInvAt) {
         bossInvincibleUntil = t + (bossSkills.invincibilityDuration || 4.0);
         nextBossInvAt = t + bossSkills.invincibilityInterval;
@@ -1347,22 +2443,32 @@
       }
       if (t >= nextBossDrainAt && bossSkills.energyDrainAmount > 0) {
         for (const u of units) {
-          if (u.alive && t >= u.invincibleUntil) {
-            u.energy = Math.max(0, u.energy - bossSkills.energyDrainAmount);
-          }
+          if (u.alive && t >= u.invincibleUntil) u.energy = Math.max(0, u.energy - bossSkills.energyDrainAmount);
         }
         nextBossDrainAt = t + bossSkills.energyDrainInterval;
       }
+
+      // Attaques du Boss (incluant pénalité 0 NEAR & summons targetables qui alimentent AoE/EP!)
       if (t >= nextBossBasicAt) {
-        const frontAlive = units.filter(u => u.alive && u.row === "FRONT" && t >= u.untargetableUntil && t >= u.concealedUntil);
-        const anyTargetable = units.filter(u => u.alive && t >= u.untargetableUntil && t >= u.concealedUntil);
-        const targets = frontAlive.length > 0 ? frontAlive : (anyTargetable.length > 0 ? anyTargetable : units.filter(u => u.alive && t >= u.untargetableUntil));
         const isUlt = bossEnergy >= (bossConfig.bossUltEpCost || 1000);
         const mult = isUlt ? (bossConfig.bossUltRate || 3.5) : 1.0;
         if (isUlt) bossEnergy = 0;
-        else bossEnergy = Math.min(1000, bossEnergy + CFG.BOSS_ENERGY_ATTACK);
+        else if (!bossArmorState.noEnergyFromNormal) bossEnergy = Math.min(1000, bossEnergy + CFG.BOSS_ENERGY_ATTACK);
 
-        const dmgTargets = isUlt ? units.filter(u => u.alive && t >= u.untargetableUntil) : targets.slice(0, 1);
+        const targetableSummonsCnt = units.reduce((acc, u) => acc + u.activeSummons.filter(s => s.isTargetable).length, 0);
+        const aliveList = units.filter(u => u.alive && t >= u.untargetableUntil);
+        const frontAlive = aliveList.filter(u => u.row === "FRONT" && t >= u.concealedUntil);
+        const hasLiveMeleeAnchor = units.some(u => u.alive && u.char.rangeType === "NEAR");
+        const divePenalty = (isEelDiveBoss && !hasLiveMeleeAnchor) ? 1.85 : 1.0;
+        const summonAoeMult = 1.0 + targetableSummonsCnt * 0.45;
+        if (targetableSummonsCnt > 0 && !bossArmorState.noEnergyFromNormal) {
+          bossEnergy = Math.min(1000, bossEnergy + targetableSummonsCnt * CFG.BOSS_ENERGY_DAMAGE);
+        }
+
+        const dmgTargets = (isUlt || !hasLiveMeleeAnchor && isEelDiveBoss)
+          ? aliveList
+          : (frontAlive.length > 0 ? frontAlive.slice(0, 1) : aliveList.slice(0, 1));
+
         for (const tgt of dmgTargets) {
           const uStats = getUnitStats(tgt);
           const dodgeMult = (!isUlt && tgt.ignSet.bonus4p?.basicEvaBonus) ? (1 + tgt.ignSet.bonus4p.basicEvaBonus) : 1.0;
@@ -1375,7 +2481,7 @@
             targetSlotLevel: tgt.statInfo.slotLevel,
             skillType: isUlt ? "ULTIMATE" : "NORMAL",
             attackType: bossConfig.bossAttackType || "PHYSICAL",
-            attackRate: mult,
+            attackRate: mult * divePenalty * summonAoeMult,
             deterministic,
             rng
           });
@@ -1385,208 +2491,87 @@
         nextBossBasicAt = t + (bossConfig.bossBasicInterval || 2.2) / bHaste;
       }
 
-      // Per-Unit Tick Logic
+      // Tick des Unités Alliées
       for (const u of units) {
         if (!u.alive) continue;
         const uStats = getUnitStats(u);
-        const passive = u.char.skills?.passive || {};
 
-        // Periodic self buffs / stacks
-        if (t >= u.nextPeriodicSelfAt && passive.periodicSelfStackBuff) {
-          const ps = passive.periodicSelfStackBuff;
-          if (u.periodicSelfStacks < ps.maxStacks) {
-            u.periodicSelfStacks++;
-            u.buffs.push({ key: "pas_self_" + u.periodicSelfStacks, until: 999, stats: ps.stats });
-            if (u.periodicSelfStacks === ps.maxStacks && ps.atMaxExtraStats) {
-              u.buffs.push({ key: "pas_self_max", until: 999, stats: ps.atMaxExtraStats });
+        // Intervals passifs (CREATE_AFFECT_INTERVAL)
+        for (let ii = u.intervals.length - 1; ii >= 0; ii--) {
+          const iv = u.intervals[ii];
+          if (t >= iv.until) { u.intervals.splice(ii, 1); continue; }
+          if (t >= iv.nextAt) {
+            executeAffectIds(iv.createIds, u, iv.targetContext || "ALLY", iv.sourceKey || "PASSIVE", null, 0);
+            iv.nextAt = t + iv.interval;
+          }
+        }
+
+        // Zones de dégâts périodiques (Slowest Spear 0.5s, White Sword 1.0s, Blue Marlin dash loop)
+        for (let zi = u.activeZones.length - 1; zi >= 0; zi--) {
+          const zn = u.activeZones[zi];
+          if (t >= zn.until) { u.activeZones.splice(zi, 1); continue; }
+          if (t >= zn.nextAt) {
+            if (zn.hitInfoIdx === 0 && !u.graph.Sequences?.[zn.seqId]?.HIT_INFOS?.[0]?.ATTACK_RATE) {
+              executeSequence(zn.seqId, u, zn.sourceKey, zn.statsOverride, zn.until);
+            } else {
+              const qObj = u.graph.Sequences?.[zn.seqId];
+              const hiObj = qObj?.HIT_INFOS?.[zn.hitInfoIdx];
+              if (hiObj) applyHitInfo(hiObj, u, zn.sourceKey, zn.statsOverride);
             }
-            u.statsDirty = true;
-          }
-          u.nextPeriodicSelfAt = t + ps.interval;
-        }
-        if (t >= u.nextPeriodicAlliesAt && passive.periodicAlliesStackBuff) {
-          const pa = passive.periodicAlliesStackBuff;
-          if (u.periodicAlliesStacks < pa.maxStacks) {
-            u.periodicAlliesStacks++;
-            for (const ally of units) {
-              if (ally.alive) {
-                ally.buffs.push({ key: `pas_ally_${u.slotIndex}_${u.periodicAlliesStacks}`, until: 999, stats: pa.stats });
-                ally.statsDirty = true;
-              }
-            }
-          }
-          u.nextPeriodicAlliesAt = t + pa.interval;
-        }
-        if (t >= u.nextPeriodicHighestAt && passive.periodicHighestAtkStackBuff) {
-          const ph = passive.periodicHighestAtkStackBuff;
-          if (u.periodicHighestStacks < ph.maxStacks) {
-            u.periodicHighestStacks++;
-            const carry = units.filter(a => a.alive).sort((a, b) => b.statInfo.total.attack - a.statInfo.total.attack)[0];
-            if (carry) {
-              carry.buffs.push({ key: `pas_hi_${u.slotIndex}_${u.periodicHighestStacks}`, until: 999, stats: ph.stats });
-              carry.statsDirty = true;
-            }
-          }
-          u.nextPeriodicHighestAt = t + ph.interval;
-        }
-        // Evan opener +200 EP
-        if (t >= u.evanOpenerAt && passive.concealHighestAtkAtStart) {
-          u.evanOpenerAt = 999;
-          const carry = units.filter(a => a.alive).sort((a, b) => b.statInfo.total.attack - a.statInfo.total.attack)[0];
-          if (carry) carry.energy = Math.min(CFG.MAX_ENERGY, carry.energy + (passive.concealHighestAtkAtStart.revealEnergy || 200));
-        }
-        // Periodic Passive (Garam Bell of Dawn)
-        if (t >= u.periodicPassiveNextAt && passive.periodicPassive) {
-          const pp = passive.periodicPassive;
-          if (pp.removesInvincibility && t < bossInvincibleUntil) {
-            bossInvincibleUntil = t;
-            invincibilityDispelledCount++;
-            u.dispelsDone++;
-          }
-          if (pp.allyEnergyGain) {
-            for (const a of units) if (a.alive) a.energy = Math.min(CFG.MAX_ENERGY, a.energy + pp.allyEnergyGain);
-          }
-          if (pp.allyStackBuff) {
-            const sb = pp.allyStackBuff;
-            for (const a of units) {
-              if (!a.alive) continue;
-              const cur = a.buffs.filter(b => b.key === sb.key);
-              if (cur.length < sb.maxStacks) {
-                a.buffs.push({ key: sb.key, until: t + sb.duration, stats: sb.stats });
-                a.statsDirty = true;
-              }
-            }
-          }
-          u.periodicPassiveNextAt = t + pp.interval;
-        }
-        // Albelda Spirit Link (passive ATK copy to highest ATK ally)
-        if (passive.albeldaSpiritLink) {
-          const carry = units.filter(a => a.alive && a.slotIndex !== u.slotIndex).sort((a, b) => b.statInfo.total.attack - a.statInfo.total.attack)[0];
-          if (carry) {
-            const linkMult = t < u.spiritLinkBoostUntil ? 2.0 : 1.0;
-            addBuff(carry, `albelda_link_${u.slotIndex}`, t + 1.0, { attack: Math.round(u.statInfo.total.attack * linkMult) });
-          }
-        }
-        // Permanent Summons spawned by Actives (Luslec Thistle / Orchid)
-        for (const ps of u.permanentSummons) {
-          if (t >= ps.nextAt) {
-            const isBloom = t < u.bloomUntil;
-            const rate = ps.attackRate + (isBloom ? (ps.bloomBonusRate || 0) : 0);
-            dealUnitDamage(u, "SUMMON", rate, 1, null, t);
-            ps.nextAt = t + (isBloom && ps.bloomInterval ? ps.bloomInterval : ps.interval);
+            zn.nextAt = t + zn.interval;
           }
         }
 
-        // Yirang infinite stacking burn tick
-        if (t >= u.yirangNextBurnAt && passive.infiniteStackingBurn) {
-          const ib = passive.infiniteStackingBurn;
-          dealUnitDamage(u, "DOT", u.yirangBurnRate, 1, null, t);
-          if (ib.eeDrainPerSec) drainBossEnergy(u, ib.eeDrainPerSec);
-          u.yirangNextBurnAt = t + ib.interval;
-        }
-
-        // Periodic self Energy / Hit Barrier / Bonus Hit (Ju A1, Sachi Rev5, Kallavan, Abgrund 4p)
-        if (t < u.selfEnergyPerSecUntil && u.selfEnergyPerSecAmt > 0) {
-          u.energy = Math.min(CFG.MAX_ENERGY, u.energy + u.selfEnergyPerSecAmt * dt);
-        }
-        if (t < u.concealedUntil) {
-          u.wasConcealed = true;
-          if (u.ignSet.bonus4p?.stealthEnergyPerSec) {
-            u.energy = Math.min(CFG.MAX_ENERGY, u.energy + u.ignSet.bonus4p.stealthEnergyPerSec * dt);
-          }
-          if (u.ignSet.bonus4p?.stealthHealAtkRate) {
-            u.hp = Math.min(u.maxHp, u.hp + Math.round(uStats.attack * u.ignSet.bonus4p.stealthHealAtkRate * dt));
-          }
-        } else if (u.wasConcealed) {
-          u.wasConcealed = false;
-          if (u.ignSet.bonus4p?.revealCritBuff) {
-            const rb = u.ignSet.bonus4p.revealCritBuff;
-            addBuff(u, "abgrund_rev", t + rb.duration, { critRating: rb.critRating });
-            if (rb.skillBlockHits) u.hitBarrier += rb.skillBlockHits;
+        // DoTs actifs
+        for (let di = u.dots.length - 1; di >= 0; di--) {
+          const dtObj = u.dots[di];
+          if (t >= dtObj.until) { u.dots.splice(di, 1); continue; }
+          if (t >= dtObj.nextAt) {
+            dealUnitDamage(u, "DOT", dtObj.ratePerTick * dtObj.stacks, 1, { attackerStatsOverride: dtObj.statsOverride, perfectAccuracy: true });
+            dtObj.nextAt = t + dtObj.interval;
           }
         }
-        if (t >= u.nextPeriodicHitBarrierAt && passive.periodicSelfHitBarrier) {
-          u.periodicHitBarrierLeft = passive.periodicSelfHitBarrier.hits;
-          u.nextPeriodicHitBarrierAt = t + passive.periodicSelfHitBarrier.cooldown;
-        }
-        if (t >= u.nextPeriodicBonusHitAt && passive.periodicBonusHit) {
-          dealUnitDamage(u, "ACTIVE1", passive.periodicBonusHit.attackRate, 1, null, t);
-          u.nextPeriodicBonusHitAt = t + passive.periodicBonusHit.interval;
-        }
 
-        // Lilial infinite stacking poison tick
-        if (t >= u.lilialNextPoisonAt && passive.infiniteStackingPoison) {
-          while (u.lilialPoisonStacks.length && u.lilialPoisonStacks[0] <= t) u.lilialPoisonStacks.shift();
-          if (u.lilialPoisonStacks.length > 0) {
-            const pRate = u.lilialPoisonStacks.length * passive.infiniteStackingPoison.ratePerStack;
-            dealUnitDamage(u, "DOT", pRate, 1, null, t);
-          }
-          u.lilialNextPoisonAt = t + passive.infiniteStackingPoison.interval;
-        }
-
-        // Permanent Summons (Traumerei Kraken/Cobalt, Ren Bull)
-        if (t >= u.summonNextAt && passive.spawnsPermanentSummon) {
-          const sm = passive.spawnsPermanentSummon;
-          dealUnitDamage(u, "SUMMON", sm.attackRate, 1, null, t);
-          if (sm.bossEnergyDrainPer3s) drainBossEnergy(u, sm.bossEnergyDrainPer3s * (sm.interval / 3.0));
-          u.summonNextAt = t + sm.interval;
-        }
-
-        // Temp Summons (Ju Carp Drones)
-        if (t < u.tempSummonUntil && t >= u.tempSummonNextAt && u.char.skills?.ultimate?.spawnsTempSummon) {
-          const ts = u.char.skills.ultimate.spawnsTempSummon;
-          dealUnitDamage(u, "SUMMON", ts.attackRate * ts.count, ts.count, null, t);
-          if (u.char.id === "636") u.carpMarkCount = Math.min(16, u.carpMarkCount + ts.count);
-          u.tempSummonNextAt = t + ts.interval;
-        }
-
-        // Periodic Ally Life Flame gain
-        if (t >= u.nextAllyLifeFlameAt && passive.allyLifeFlameInterval) {
-          u.allyLifeFlames = Math.min(3, u.allyLifeFlames + 1);
-          u.nextAllyLifeFlameAt = t + passive.allyLifeFlameInterval;
-        }
-
-        // Raihanna periodic energy
+        // Raihanna & Runda IW timers
         if (t >= u.nextRaiihannaEpAt && u.ignSet.bonus4p?.periodicEnergy) {
           u.energy = Math.min(CFG.MAX_ENERGY, u.energy + u.ignSet.bonus4p.periodicEnergy.amount);
           u.nextRaiihannaEpAt = t + u.ignSet.bonus4p.periodicEnergy.interval;
         }
-
-        // Runda row aura energy/sec (uniquement tant que la barrière tient !)
-        const hasRunda = u.shieldHp > 0 && u.buffs.some(b => b.key === "runda_row");
-        if (hasRunda) u.energy = Math.min(CFG.MAX_ENERGY, u.energy + 100 * dt);
+        if (u.shieldHp > 0 && u.buffs.some(b => b.key === "runda_row")) {
+          u.energy = Math.min(CFG.MAX_ENERGY, u.energy + 100 * dt);
+        }
 
         if (t < u.stunnedUntil || t < u.busyUntil) continue;
 
-        const cdMult = 1.0 - clamp(uStats.cooltimeReductionRating || 0, 0, 0.80);
+        const cdMult = 1.0 - clamp(uStats.cooltimeReductionRating || 0, 0, 0.70);
+        const hMultAnim = getEffectiveHasteMult(uStats, false);
 
-        // 1. Ultimate
-        if (u.energy >= CFG.MAX_ENERGY && t >= u.ultLockedUntil && u.char.skills?.ultimate) {
-          const ult = u.char.skills.ultimate;
+        // 1. Ultime
+        const ultSk = u.ultId ? u.graph.Skills?.[u.ultId] : null;
+        const canUlt = u.energy >= CFG.MAX_ENERGY && u.ultId &&
+          (!ultSk?.CONDITION_IDS || ultSk.CONDITION_IDS === "0" || evaluateCondition(ultSk.CONDITION_IDS, u, "BOSS", units).ok);
+        if (canUlt) {
           u.energy = 0;
           u.ultimatesCast++;
-          u.busyUntil = t + (ult.castTime || 1.2);
-          if (ult.ultLockDuration) u.ultLockedUntil = t + ult.ultLockDuration;
+          u.busyUntil = t + 1.2 / hMultAnim;
 
           if (u.ideaLeft > 0 && u.ignSet.bonus4p?.ultEnergyRefund) {
             u.ideaLeft--;
             u.energy = Math.min(CFG.MAX_ENERGY, u.energy + u.ignSet.bonus4p.ultEnergyRefund.amount);
           }
-
-          // Asura 4p rage consumption
           if (u.asuraRage > 0 && u.ignSet.bonus4p?.rageUltBuff) {
             const rb = u.ignSet.bonus4p.rageUltBuff;
-            addBuff(u, "asura_rage", t + rb.duration, { attackRating: u.asuraRage * rb.atkPerStack });
+            addUnitBuff(u, "asura_rage", t + rb.duration, { attackRating: u.asuraRage * rb.atkPerStack }, 1);
             u.asuraRage = 0;
           }
 
-          // Runda / Capelinel triggers on Ult
+          // IW barrier pulses on Ult
           if (u.ignSet.bonus4p?.rowBarrierPulse && t >= u.rundaReadyAt) {
             const rp = u.ignSet.bonus4p.rowBarrierPulse;
             for (const ally of units) {
               if (ally.alive && ally.row === u.row) {
                 ally.shieldHp += Math.round(u.maxHp * rp.shieldMaxHpRatio);
-                addBuff(ally, "runda_row", t + rp.duration, rp.stats);
+                addUnitBuff(ally, "runda_row", t + rp.duration, rp.stats, 1);
               }
             }
             u.rundaReadyAt = t + rp.cooldown;
@@ -1596,10 +2581,10 @@
             for (const ally of units) {
               if (ally.alive && ally.row === u.row) {
                 ally.shieldHp += Math.round(uStats.attack * cp.shieldAtkRate);
-                addBuff(ally, "capelinel_row", t + cp.duration, cp.allyStats);
+                addUnitBuff(ally, "capelinel_row", t + cp.duration, cp.allyStats, 1);
               }
             }
-            addBossDebuff("capelinel_boss", t + cp.duration, cp.bossStats);
+            addBossDebuff("capelinel_boss", t + cp.duration, cp.bossStats, 1);
             u.capelinelReadyAt = t + cp.cooldown;
           }
           if (u.ignSet.bonus4p?.backBarrierPulse && u.row === "BACK" && t >= u.dorisReadyAt) {
@@ -1607,575 +2592,129 @@
             for (const ally of units) {
               if (ally.alive && ally.row === "BACK") {
                 ally.shieldHp += Math.round(uStats.attack * bp.shieldAtkRate);
-                addBuff(ally, "doris_back", t + bp.duration, bp.stats);
+                addUnitBuff(ally, "doris_back", t + bp.duration, bp.stats, 1);
               }
             }
             u.dorisReadyAt = t + (bp.cooldown || 5.0);
           }
 
-          if (ult.selfInvincibleDuration) u.invincibleUntil = Math.max(u.invincibleUntil, t + ult.selfInvincibleDuration);
-          if (ult.selfUntargetableDuration) u.untargetableUntil = Math.max(u.untargetableUntil, t + ult.selfUntargetableDuration);
-          if (ult.teamInvincibleDuration || ult.immortalityDuration) {
-            const dur = ult.teamInvincibleDuration || ult.immortalityDuration;
-            for (const a of units) if (a.alive) a.invincibleUntil = Math.max(a.invincibleUntil, t + dur);
-          }
-          if (ult.selfCdReduceOnUlt) {
-            u.cdActive1 = Math.max(t, u.cdActive1 - ult.selfCdReduceOnUlt);
-            u.cdActive2 = Math.max(t, u.cdActive2 - ult.selfCdReduceOnUlt);
-          }
-          if (ult.selfCooldownReduceSec) {
-            u.cdActive1 = Math.max(t, u.cdActive1 - ult.selfCooldownReduceSec);
-            u.cdActive2 = Math.max(t, u.cdActive2 - ult.selfCooldownReduceSec);
-          }
-          if (ult.selfCooldownReduceRatio) {
-            u.cdActive1 = t + (u.cdActive1 - t) * (1 - ult.selfCooldownReduceRatio);
-            u.cdActive2 = t + (u.cdActive2 - t) * (1 - ult.selfCooldownReduceRatio);
-          }
-          if (ult.resetActive2OnCast) u.cdActive2 = t;
-          if (ult.resetActiveCooldownsOnUlt) {
-            u.cdActive1 = t;
-            u.cdActive2 = t;
-          }
-          if (ult.selfBarrierMaxHpRatio) {
-            u.shieldHp += Math.round(u.maxHp * ult.selfBarrierMaxHpRatio);
-          }
-          if (ult.teamShieldAtkRate) {
-            const sh = Math.round(uStats.attack * ult.teamShieldAtkRate);
-            for (const a of units) if (a.alive) a.shieldHp += sh;
-          }
-          if (ult.teamCleanse) {
-            for (const a of units) if (a.alive) a.stunnedUntil = Math.min(a.stunnedUntil, t);
-          }
-          if (ult.extraHitsOverDuration && (u.char.id !== "629" || u.revTier >= 5)) {
-            u.frostSpearsUntil = t + ult.extraHitsOverDuration.duration;
-            u.frostSpearRate = ult.extraHitsOverDuration.attackRate;
-          }
-          if (passive.selfEvadeAfterSkill && (u.char.id !== "629" || u.revTier >= 4)) {
-            u.evadeUntil = Math.max(u.evadeUntil, t + passive.selfEvadeAfterSkill);
-          }
-          if (ult.spawnsTempSummon) {
-            u.tempSummonUntil = t + ult.spawnsTempSummon.duration;
-            u.tempSummonNextAt = t + ult.spawnsTempSummon.interval;
-          }
-          if (ult.selfBuff) addBuff(u, `ult_self_${u.slotIndex}`, t + ult.selfBuff.duration, ult.selfBuff.stats);
-          if (ult.selfStackBuff) {
-            const sb = ult.selfStackBuff;
-            const cur = u.buffs.filter(b => b.key === sb.key);
-            if (cur.length < sb.maxStacks) {
-              u.buffs.push({ key: sb.key, until: t + sb.duration, stats: sb.stats });
-              u.statsDirty = true;
-            }
-          }
-          if (ult.darkChargePermanentBuff) {
-            addBuff(u, `dc_${u.slotIndex}`, 999, ult.darkChargePermanentBuff);
-          }
-          if (ult.bloomDuration) u.bloomUntil = Math.max(u.bloomUntil, t + ult.bloomDuration);
-          if (ult.spiritLinkBoostDuration) u.spiritLinkBoostUntil = Math.max(u.spiritLinkBoostUntil, t + ult.spiritLinkBoostDuration);
-          if (ult.doublePassiveDuration) u.doublePassiveUntil = Math.max(u.doublePassiveUntil, t + ult.doublePassiveDuration);
-          const teamBuffObj = ult.teamBuff || ult.allyBuff;
-          if (teamBuffObj) for (const a of units) if (a.alive) addBuff(a, `ult_team_${u.slotIndex}`, t + teamBuffObj.duration, teamBuffObj.stats);
-          if (ult.allyFlatCopyBuff) {
-            const fc = ult.allyFlatCopyBuff;
-            for (const a of units) {
-              if (a.alive) addBuff(a, `ult_fc_${u.slotIndex}`, t + fc.duration, { attack: Math.round(u.statInfo.total.attack * (fc.atkRatio || 0)) });
-            }
-          }
-          if (ult.highestAtkAllyBuff) {
-            const carry = units.filter(a => a.alive).sort((a, b) => b.statInfo.total.attack - a.statInfo.total.attack)[0];
-            if (carry) addBuff(carry, `ult_ha_${u.slotIndex}`, t + ult.highestAtkAllyBuff.duration, ult.highestAtkAllyBuff.stats);
-          }
-          if (ult.lowestHpAllyBuff) applyLowestHpAllyBuff(u, ult.lowestHpAllyBuff, "ult_lh", t);
-          if (ult.allyPermanentStackBuff) {
-            const sb = ult.allyPermanentStackBuff;
-            for (const a of units) {
-              if (!a.alive) continue;
-              const cur = a.buffs.filter(b => b.key === sb.key);
-              if (cur.length < sb.maxStacks) {
-                a.buffs.push({ key: sb.key, until: 999, stats: sb.stats });
-                a.statsDirty = true;
-              }
-            }
-          }
-          if (ult.highestAtkStackBuff) {
-            const carry = units.filter(a => a.alive).sort((a, b) => b.statInfo.total.attack - a.statInfo.total.attack)[0];
-            if (carry) {
-              const sb = ult.highestAtkStackBuff;
-              const cur = carry.buffs.filter(b => b.key === sb.key);
-              if (cur.length < sb.maxStacks) {
-                carry.buffs.push({ key: sb.key, until: t + sb.duration, stats: sb.stats });
-                carry.statsDirty = true;
-              }
-            }
-          }
-          if (ult.factionPermanentStackBuff) {
-            const fb = ult.factionPermanentStackBuff;
-            for (const a of units) {
-              if (a.alive && a.char.faction === fb.faction) {
-                const cur = a.buffs.filter(b => b.key === fb.key);
-                if (cur.length < fb.maxStacks) {
-                  a.buffs.push({ key: fb.key, until: 999, stats: fb.stats });
-                  a.statsDirty = true;
-                }
-              }
-            }
-          }
-          if (ult.allyEnergyGain) {
-            for (const a of units) {
-              if (a.alive && (!a.char.skills?.passive?.gainEnergyOnAllyUlt || a !== u)) {
-                a.energy = Math.min(CFG.MAX_ENERGY, a.energy + ult.allyEnergyGain);
-              }
-            }
-          }
-          // Ha Yura SSR+ passive: +250 EP sur chaque Ultime lancé par un allié
-          for (const listener of units) {
-            if (listener.alive && listener !== u && listener.char.skills?.passive?.gainEnergyOnAllyUlt) {
-              listener.energy = Math.min(CFG.MAX_ENERGY, listener.energy + listener.char.skills.passive.gainEnergyOnAllyUlt);
-            }
-          }
-          if (ult.bossDebuff) addBossDebuff(`ult_${u.slotIndex}`, t + ult.bossDebuff.duration, ult.bossDebuff.stats);
-          if (ult.permanentBossStackDebuff) {
-            const pb = ult.permanentBossStackDebuff;
-            addBossDebuff(pb.key, 999, pb.stats, pb.maxStacks);
-          }
-          const healAtkR = ult.teamHealAtkRate || ult.allyHealAtkRate;
-          if (healAtkR) {
-            const heal = Math.round(uStats.attack * healAtkR);
-            for (const a of units) if (a.alive) { a.hp = Math.min(a.maxHp, a.hp + heal); u.healingDone += heal; }
-          }
-          if (ult.teamHot) {
-            activeHots.push({ caster: u, hot: ult.teamHot, until: t + ult.teamHot.duration, nextAt: t + (ult.teamHot.interval || 1.0) });
-          }
-          if (ult.enemyEnergyDrain) {
-            drainBossEnergy(u, ult.enemyEnergyDrain);
-          }
-          // Albelda Guide of Spirits soul release
-          if (passive.soulSystem && u.souls > 0 && t >= u.soulsActiveUntil) {
-            const ss = passive.soulSystem;
-            const spent = Math.min(ss.maxRelease || 6, u.souls + (ss.bonusRelease || 0));
-            u.souls = 0;
-            u.soulsActiveUntil = t + ss.duration;
-            for (const a of units) {
-              if (a.alive) addBuff(a, `souls_${u.slotIndex}`, t + ss.duration, { attackRating: spent * ss.atkPerSoul, defenseRating: spent * ss.defPerSoul, haste: spent * ss.hastePerSoul });
-            }
-          }
-          // Tiara onSkill
-          if (passive.onSkill?.selfStackBuff) {
-            const sb = passive.onSkill.selfStackBuff;
-            const cur = u.buffs.filter(b => b.key === sb.key);
-            if (cur.length < sb.maxStacks) {
-              u.buffs.push({ key: sb.key, until: 999, stats: sb.stats });
-              u.statsDirty = true;
-            }
-          }
-          if (passive.infiniteStackingBurn) u.yirangBurnRate += passive.infiniteStackingBurn.incPerSkillCast;
-          if (passive.infiniteStackingPoison) u.lilialPoisonStacks.push(t + passive.infiniteStackingPoison.duration);
-          if (passive.possessionSystem && u.possessionStacks < passive.possessionSystem.maxStacks) {
-            u.possessionStacks++;
-            addBuff(u, "possession", 999, { attackRating: u.possessionStacks * passive.possessionSystem.atkPerStack });
-          }
-
-          let effUltRate = ult.attackRate || 6.0;
-          if (ult.consumeAccelBonusRate && u.basicStackCount > 0) {
-            const isMax = u.basicStackCount >= (passive.basicStackSelf?.maxStacks || 100);
-            effUltRate += u.basicStackCount * (isMax ? ult.consumeAccelBonusRate : ult.consumeAccelBonusRate * 0.5);
-            u.basicStackCount = 0;
-          }
-          dealUnitDamage(u, "ULTIMATE", effUltRate, ult.hits || 1, ult, t);
-          triggerCarpAndCrystalProcs(u, t);
+          fireListeners(u, "USE_ULTIMATE_SKILL");
+          fireListeners(u, "USE_ACTIVE_SKILL");
+          executeSkillById(u.ultId, u, "ULTIMATE");
           continue;
         }
 
-        // 2. Active 1 & Active 2
-        const tryCastActive = (skillObj, sourceKey) => {
-          if (!skillObj) return false;
-          u.busyUntil = t + (skillObj.castTime || 0.75);
-          if (!passive.gainEnergyOnAllyUlt) {
-            const epAdd = skillObj.epGain !== undefined ? skillObj.epGain : CFG.DEFAULT_ACTIVE_GET_ENERGY;
-            u.energy = Math.min(CFG.MAX_ENERGY, u.energy + epAdd);
-            if (skillObj.selfEnergyGain) u.energy = Math.min(CFG.MAX_ENERGY, u.energy + skillObj.selfEnergyGain);
-          }
-          if (sourceKey === "ACTIVE1" && u.char.id === "53" && u.basicStackCount > 0) {
-            addBuff(u, "endorsi_od_atk", t + 10.0, { attackRating: u.basicStackCount * 0.10 });
-          }
-          if (skillObj.selfLifeFlameGain) u.lifeFlames = Math.min(3, u.lifeFlames + skillObj.selfLifeFlameGain);
-          if (skillObj.selfConcealDuration) u.concealedUntil = Math.max(u.concealedUntil, t + skillObj.selfConcealDuration);
-          if (skillObj.selfEnergyPerSec) {
-            u.selfEnergyPerSecUntil = t + skillObj.selfEnergyPerSec.duration;
-            u.selfEnergyPerSecAmt = skillObj.selfEnergyPerSec.amount;
-          }
-          if (skillObj.teamCleanse) {
-            for (const a of units) if (a.alive) a.stunnedUntil = Math.min(a.stunnedUntil, t);
-          }
-          if (passive.selfEvadeAfterSkill && (u.char.id !== "629" || u.revTier >= 4)) {
-            u.evadeUntil = Math.max(u.evadeUntil, t + passive.selfEvadeAfterSkill);
-          }
-          if (skillObj.selfInvincibleDuration) u.invincibleUntil = Math.max(u.invincibleUntil, t + skillObj.selfInvincibleDuration);
-          if (skillObj.selfCooldownReduceSec) {
-            u.cdActive1 = Math.max(t, u.cdActive1 - skillObj.selfCooldownReduceSec);
-            u.cdActive2 = Math.max(t, u.cdActive2 - skillObj.selfCooldownReduceSec);
-          }
-          if (skillObj.spawnsPermanentSummon) {
-            const sm = skillObj.spawnsPermanentSummon;
-            if (!u.permanentSummons.some(p => p.key === sm.key)) {
-              u.permanentSummons.push({ key: sm.key, interval: sm.interval, bloomInterval: sm.bloomInterval, attackRate: sm.attackRate, bloomBonusRate: sm.bloomBonusRate, nextAt: t + sm.interval });
-            }
-          }
-          if (skillObj.selfBuff) addBuff(u, `${sourceKey}_self_${u.slotIndex}`, t + skillObj.selfBuff.duration, skillObj.selfBuff.stats);
-          if (skillObj.selfStackBuff) {
-            const sb = skillObj.selfStackBuff;
-            const cur = u.buffs.filter(b => b.key === sb.key);
-            if (cur.length < sb.maxStacks) {
-              u.buffs.push({ key: sb.key, until: t + sb.duration, stats: sb.stats });
-              u.statsDirty = true;
-            } else {
-              for (const b of cur) b.until = t + sb.duration;
-            }
-          }
-          const tBuff = skillObj.teamBuff || skillObj.allyBuff;
-          if (tBuff) for (const a of units) if (a.alive) addBuff(a, `${sourceKey}_team_${u.slotIndex}`, t + tBuff.duration, tBuff.stats);
-          if (skillObj.allyStackBuff) {
-            const sb = skillObj.allyStackBuff;
-            const countAdd = sb.stacksPerCast || 1;
-            for (const a of units) {
-              if (!a.alive) continue;
-              for (let k = 0; k < countAdd; k++) {
-                const cur = a.buffs.filter(b => b.key === sb.key);
-                if (cur.length < sb.maxStacks) {
-                  a.buffs.push({ key: sb.key, until: t + sb.duration, stats: sb.stats });
-                  a.statsDirty = true;
-                } else {
-                  for (const b of cur) b.until = t + sb.duration;
-                }
-              }
-            }
-          }
-          if (skillObj.greenAlliesBuff) for (const a of units) if (a.alive && a.char.faction === "Land") addBuff(a, `${sourceKey}_grn_${u.slotIndex}`, t + skillObj.greenAlliesBuff.duration, skillObj.greenAlliesBuff.stats);
-          if (skillObj.factionAlliesTempBuff) {
-            const fb = skillObj.factionAlliesTempBuff;
-            for (const a of units) if (a.alive && a.char.faction === fb.faction) addBuff(a, `${sourceKey}_fac_${u.slotIndex}`, t + fb.duration, fb.stats);
-          }
-          if (skillObj.teamConditionalBonus) {
-            const cb = skillObj.teamConditionalBonus;
-            const aliveUnits = units.filter(a => a.alive);
-            const darkCnt = aliveUnits.filter(a => a.char.faction === "Dark").length;
-            const physCnt = aliveUnits.filter(a => a.char.attackType === "PHYSICAL").length;
-            const magCnt = aliveUnits.filter(a => a.char.attackType === "MAGIC").length;
-            const dur = skillObj.allyStackBuff?.duration || 15.0;
-            if (cb.minDark3 && darkCnt >= 3) for (const a of aliveUnits) addBuff(a, `${sourceKey}_cdark_${u.slotIndex}`, t + dur, cb.minDark3);
-            if (cb.minPhys3 && physCnt >= 3) for (const a of aliveUnits) addBuff(a, `${sourceKey}_cphys_${u.slotIndex}`, t + dur, cb.minPhys3);
-            if (cb.minMag3 && magCnt >= 3) for (const a of aliveUnits) addBuff(a, `${sourceKey}_cmag_${u.slotIndex}`, t + dur, cb.minMag3);
-          }
-          if (skillObj.highestAtkAllyBuff) {
-            const carry = units.filter(a => a.alive).sort((a, b) => b.statInfo.total.attack - a.statInfo.total.attack)[0];
-            if (carry) addBuff(carry, `${sourceKey}_ha_${u.slotIndex}`, t + skillObj.highestAtkAllyBuff.duration, skillObj.highestAtkAllyBuff.stats);
-          }
-          if (skillObj.lowestHpAllyBuff) applyLowestHpAllyBuff(u, skillObj.lowestHpAllyBuff, `${sourceKey}_lh`, t);
-          if (skillObj.highestHpPctAllyBuff) {
-            const cfg = skillObj.highestHpPctAllyBuff;
-            const target = units.filter(a => a.alive).sort((a, b) => ((b.hp / Math.max(1, b.maxHp)) - (a.hp / Math.max(1, a.maxHp))) || (a.slotIndex - b.slotIndex))[0];
-            if (target) {
-              addBuff(target, `${sourceKey}_hh_${u.slotIndex}`, t + cfg.duration, cfg.stats);
-              if (cfg.statusImmune) target.ccImmuneUntil = Math.max(target.ccImmuneUntil, t + cfg.duration);
-            }
-          }
-          if (skillObj.highestAtkPermanentStackBuff) {
-            const carry = units.filter(a => a.alive).sort((a, b) => b.statInfo.total.attack - a.statInfo.total.attack)[0];
-            if (carry) {
-              const sb = skillObj.highestAtkPermanentStackBuff;
-              const cur = carry.buffs.filter(b => b.key === sb.key);
-              if (cur.length < sb.maxStacks) {
-                carry.buffs.push({ key: sb.key, until: 999, stats: sb.stats });
-                carry.statsDirty = true;
-              }
-            }
-          }
-          if (skillObj.allyEnergyGain) {
-            for (const a of units) if (a.alive) a.energy = Math.min(CFG.MAX_ENERGY, a.energy + skillObj.allyEnergyGain);
-          }
-          if (skillObj.teamHealMaxHpRatio) {
-            for (const a of units) if (a.alive) { const hl = Math.round(a.maxHp * skillObj.teamHealMaxHpRatio); a.hp = Math.min(a.maxHp, a.hp + hl); u.healingDone += hl; }
-          }
-          if (skillObj.lowestAllyHealMaxHp) {
-            const low = units.filter(a => a.alive).sort((a, b) => ((a.hp / Math.max(1, a.maxHp)) - (b.hp / Math.max(1, b.maxHp))) || (a.slotIndex - b.slotIndex))[0];
-            if (low) {
-              const hl = Math.round(u.maxHp * skillObj.lowestAllyHealMaxHp);
-              low.hp = Math.min(low.maxHp, low.hp + hl);
-              u.healingDone += hl;
-            }
-          }
-          if (skillObj.teamHot) {
-            activeHots.push({ caster: u, hot: skillObj.teamHot, until: t + skillObj.teamHot.duration, nextAt: t + (skillObj.teamHot.interval || 1.0) });
-          }
-          const hAtk = skillObj.teamHealAtkRate || skillObj.allyHealAtkRate;
-          if (hAtk) {
-            const hl = Math.round(uStats.attack * hAtk);
-            for (const a of units) if (a.alive) { a.hp = Math.min(a.maxHp, a.hp + hl); u.healingDone += hl; }
-          }
-          if (skillObj.bossDebuff) addBossDebuff(`${sourceKey}_${u.slotIndex}`, t + skillObj.bossDebuff.duration, skillObj.bossDebuff.stats);
-          if (skillObj.ee3BossDebuff) addBossDebuff(`${sourceKey}_ee3_${u.slotIndex}`, t + skillObj.ee3BossDebuff.duration, skillObj.ee3BossDebuff.stats);
-          if (skillObj.bossStackDebuff) {
-            const bd = skillObj.bossStackDebuff;
-            const stObj = bd.defShredPerStack ? { defenseRating: -bd.defShredPerStack } : (bd.dodgePctShredPerStack ? { dodgePctShred: bd.dodgePctShredPerStack } : bd.stats);
-            const adds = bd.hitsPerCast || 1;
-            for (let c = 0; c < adds; c++) addBossDebuff(bd.key, t + bd.duration, stObj, bd.maxStacks);
-          }
-          if (skillObj.permanentBossStackDebuff) {
-            const pb = skillObj.permanentBossStackDebuff;
-            const adds = pb.hitsPerCast || 1;
-            for (let c = 0; c < adds; c++) addBossDebuff(pb.key, 999, pb.stats, pb.maxStacks);
-          }
-          if (skillObj.elementResistDebuff) {
-            const er = skillObj.elementResistDebuff;
-            const key = "dmgDownFrom" + er.faction + "Rating";
-            addBossDebuff(er.key, t + er.duration, { [key]: -er.amount }, er.maxStacks);
-          }
-          const drainAmt = (skillObj.enemyEnergyDrain || 0) + (skillObj.ee2EnemyEnergyDrain || 0);
-          if (drainAmt > 0) {
-            drainBossEnergy(u, drainAmt);
-          }
-          // Soo-oh Blue Jade Fish & Nen Neya Dedication
-          if (passive.onActiveSkill) {
-            const oa = passive.onActiveSkill;
-            if (oa.highestAtkStackBuff) {
-              const carry = units.filter(a => a.alive).sort((a, b) => b.statInfo.total.attack - a.statInfo.total.attack)[0];
-              if (carry) {
-                addBuff(carry, oa.highestAtkStackBuff.key, t + oa.highestAtkStackBuff.duration, oa.highestAtkStackBuff.stats);
-                if (passive.blueJadeFishLink) carry.blueJadeFishUntil = Math.max(carry.blueJadeFishUntil, t + oa.highestAtkStackBuff.duration);
-              }
-            }
-            if (oa.allyStackBuff) {
-              const mult = t < u.doublePassiveUntil ? 2 : 1;
-              const sb = oa.allyStackBuff;
-              for (let m = 0; m < mult; m++) {
-                for (const a of units) {
-                  if (!a.alive) continue;
-                  const cur = a.buffs.filter(b => b.key === sb.key);
-                  if (cur.length < sb.maxStacks) {
-                    a.buffs.push({ key: sb.key, until: t + sb.duration, stats: sb.stats });
-                    a.statsDirty = true;
-                  }
-                }
-              }
-            }
-          }
-          if (passive.soulSystem) u.souls = Math.min(passive.soulSystem.maxSouls || 5, u.souls + (passive.soulSystem.gainPerActive || 2));
-          if (passive.onSkill?.selfStackBuff) {
-            const sb = passive.onSkill.selfStackBuff;
-            const cur = u.buffs.filter(b => b.key === sb.key);
-            if (cur.length < sb.maxStacks) {
-              u.buffs.push({ key: sb.key, until: 999, stats: sb.stats });
-              u.statsDirty = true;
-            }
-          }
-          if (skillObj.dot) {
-            activeDots.push({ unit: u, until: t + skillObj.dot.duration, interval: skillObj.dot.interval, nextAt: t + skillObj.dot.interval, rate: skillObj.dot.rate });
-          }
-          const activeRate = skillObj.attackRate !== undefined ? skillObj.attackRate : 2.5;
-          if (passive.infiniteStackingBurn && activeRate > 0) u.yirangBurnRate += passive.infiniteStackingBurn.incPerSkillCast;
-          if (passive.infiniteStackingPoison && activeRate > 0) u.lilialPoisonStacks.push(t + passive.infiniteStackingPoison.duration);
-          if (passive.possessionSystem && u.possessionStacks < passive.possessionSystem.maxStacks) {
-            u.possessionStacks++;
-            addBuff(u, "possession", 999, { attackRating: u.possessionStacks * passive.possessionSystem.atkPerStack });
-          }
-          if (activeRate > 0) {
-            dealUnitDamage(u, sourceKey, activeRate, skillObj.hits || 1, skillObj, t);
-            if (t < u.frostSpearsUntil && u.frostSpearRate > 0) {
-              dealUnitDamage(u, sourceKey, u.frostSpearRate, 1, null, t);
-            }
-          }
-          triggerCarpAndCrystalProcs(u, t);
-          return true;
-        };
-
-        if (t >= u.cdActive1 && u.char.skills?.active1) {
-          const a1 = u.char.skills.active1;
-          tryCastActive(a1, "ACTIVE1");
-          u.cdActive1 = t + (a1.cooldown || 8.5) * cdMult;
-          continue;
-        }
-        if (t >= u.cdActive2 && u.char.skills?.active2) {
-          const a2 = u.char.skills.active2;
-          tryCastActive(a2, "ACTIVE2");
-          u.cdActive2 = t + (a2.cooldown || 9.5) * cdMult;
+        // 2. Active 1
+        if (t >= u.cdActive1 && u.active1Id) {
+          u.cdActive1 = t + Math.max(2.0, u.cdActive1Base * cdMult);
+          u.busyUntil = t + 0.75 / hMultAnim;
+          u.energy = Math.min(CFG.MAX_ENERGY, u.energy + (u.epGainA1 || CFG.DEFAULT_ACTIVE_GET_ENERGY));
+          fireListeners(u, "USE_ACTIVE_SKILL");
+          executeSkillById(u.active1Id, u, "ACTIVE1");
           continue;
         }
 
-        // 3. Normal attack
-        if (t >= u.nextNormalAt) {
-          const norm = u.char.skills?.normal || { attackRate: 1.0, hits: 1, interval: 1.1, epGain: 50 };
-          const totalNormHits = (norm.hits || 1) + Math.min(6, Math.round(uStats.extraBasicHits || 0));
-          if (!passive.gainEnergyOnAllyUlt) {
-            const normEp = norm.epGain !== undefined ? norm.epGain : CFG.ENERGY_ATTACK;
-            u.energy = Math.min(CFG.MAX_ENERGY, u.energy + normEp);
-          }
+        // 3. Active 2
+        if (t >= u.cdActive2 && u.active2Id) {
+          u.cdActive2 = t + Math.max(2.0, u.cdActive2Base * cdMult);
+          u.busyUntil = t + 0.75 / hMultAnim;
+          u.energy = Math.min(CFG.MAX_ENERGY, u.energy + (u.epGainA2 || CFG.DEFAULT_ACTIVE_GET_ENERGY));
+          fireListeners(u, "USE_ACTIVE_SKILL");
+          executeSkillById(u.active2Id, u, "ACTIVE2");
+          continue;
+        }
+
+        // 4. Normal Attack
+        if (t >= u.nextNormalAt && u.normalId) {
+          const hMult = getEffectiveHasteMult(uStats, true);
+          u.nextNormalAt = t + u.normalAnimDur / hMult;
+          u.energy = Math.min(CFG.MAX_ENERGY, u.energy + CFG.ENERGY_ATTACK);
           if (u.ignSet.bonus4p?.rageStackOnBasic) {
             u.asuraRage = Math.min(u.ignSet.bonus4p.rageStackOnBasic.maxStacks, u.asuraRage + 1);
           }
           if (u.ignSet.bonus4p?.hitBarrierOnNormal) {
             u.hitBarrier = Math.min(u.ignSet.bonus4p.hitBarrierOnNormal.maxStacks, u.hitBarrier + 1);
           }
-          if (u.char.id === "636") u.carpMarkCount = Math.min(16, u.carpMarkCount + 1);
-          if (passive.onHitEnemyEnergyDrain) {
-            drainBossEnergy(u, passive.onHitEnemyEnergyDrain);
-          }
-          if (passive.basicStackSelf) {
-            const bs = passive.basicStackSelf;
-            if (u.basicStackCount < bs.maxStacks) {
-              u.basicStackCount = Math.min(bs.maxStacks, u.basicStackCount + bs.gainPerBasic);
-              addBuff(u, bs.key, t + bs.duration, {
-                attackRating: u.basicStackCount * bs.atkPerStack,
-                attackHaste: u.basicStackCount >= bs.maxStacks ? (bs.hasteAtMax || 0) : 0
-              });
-              if (u.basicStackCount >= bs.maxStacks && bs.energyAtMax) {
-                u.energy = Math.min(CFG.MAX_ENERGY, u.energy + bs.energyAtMax);
-              }
-            }
-          }
-          if (passive.kaiserWolfStacks) {
-            const kw = passive.kaiserWolfStacks;
-            u.kaiserHitCounter += totalNormHits;
-            if (u.kaiserHitCounter >= kw.everyHits && t >= u.fenrylReadyAt) {
-              u.kaiserHitCounter = 0;
-              u.fenrylReadyAt = t + (kw.fenrylIcd || 1.5);
-              u.kaiserWolfStacks = Math.min(kw.maxStacks, u.kaiserWolfStacks + 1);
-              addBuff(u, `kw_${u.slotIndex}`, 999, { physicalPierceRating: u.kaiserWolfStacks * kw.piercePerStack });
-              dealUnitDamage(u, "DOT", kw.fenrylRate || 4.0, 1, null, t);
-            }
-          }
-          if (passive.whiteMarkStacks) {
-            const wm = passive.whiteMarkStacks;
-            addBossDebuff("white_mag", t + wm.resDuration, { magicResistRating: wm.magResPerStack }, wm.maxResStacks);
-            if (u.whiteAtkStacks < wm.maxAtkStacks) {
-              u.whiteAtkStacks++;
-              addBuff(u, "white_atk", 999, { attackRating: u.whiteAtkStacks * wm.atkPerHit });
-            }
-          }
-          if (passive.greenCrystalDebuff) {
-            const gc = passive.greenCrystalDebuff;
-            addBossDebuff(`grn_cry_${u.slotIndex}`, t + gc.duration, { dmgDownFromLandRating: -gc.greenResShredPerStack }, gc.maxStacks);
-          }
-          if (passive.elemCrystalDebuff) {
-            const ec = passive.elemCrystalDebuff;
-            const key = "dmgDownFrom" + ec.faction + "Rating";
-            addBossDebuff(`el_cry_${u.slotIndex}`, t + ec.duration, { [key]: -ec.resShredPerStack }, ec.maxStacks);
-          }
-
-          dealUnitDamage(u, "NORMAL", (norm.attackRate || 1.0) * totalNormHits, totalNormHits, norm, t);
-          const hMult = getEffectiveHasteMult(uStats, true);
-          u.nextNormalAt = t + (norm.interval || 1.1) / hMult;
-        }
-      }
-
-      // Process generic DoTs
-      for (let i = activeDots.length - 1; i >= 0; i--) {
-        const d = activeDots[i];
-        if (d.until <= t) {
-          activeDots.splice(i, 1);
-          continue;
-        }
-        if (t >= d.nextAt && d.unit.alive) {
-          dealUnitDamage(d.unit, "DOT", d.rate, 1, null, t);
-          d.nextAt = t + d.interval;
-        }
-      }
-
-      // Process team HoTs
-      for (let i = activeHots.length - 1; i >= 0; i--) {
-        const h = activeHots[i];
-        if (h.until <= t || !h.caster.alive) {
-          activeHots.splice(i, 1);
-          continue;
-        }
-        if (t >= h.nextAt) {
-          const cStats = getUnitStats(h.caster);
-          const hl = h.hot.atkRate
-            ? Math.round(cStats.attack * h.hot.atkRate)
-            : Math.round(h.caster.maxHp * (h.hot.maxHpRatio || 0));
-          if (hl > 0) {
-            for (const a of units) if (a.alive) { a.hp = Math.min(a.maxHp, a.hp + hl); h.caster.healingDone += hl; }
-          }
-          h.nextAt = t + (h.hot.interval || 1.0);
+          executeSkillById(u.normalId, u, "NORMAL");
         }
       }
 
       if (t >= nextTimelineAt) {
-        const stNow = getBossState();
-        timeline.push({ t, totalDamage: totalBossDamage, tier: stNow.section.id, bossLv: stNow.slotLevel });
-        nextTimelineAt = t + 3.0;
+        timeline.push({ t, totalDamage: totalBossDamage, tier: bossSectionIdx + 1 });
+        nextTimelineAt = +(t + 2.0).toFixed(2);
       }
     }
 
     const finalState = getBossState();
     const aliveCount = units.filter(u => u.alive).length;
+    const teamOverwhelmingLevel = units[0]?.statInfo?.total?.shinsuCoreLevel || 0;
 
     return {
-      bossId: bossConfig.id,
-      bossName: bossConfig.name,
-      airshipId,
-      airshipName: airshipObj.name,
       totalDamage: totalBossDamage,
-      finalTier: finalState.section.id,
+      barrierDamageAbsorbed,
+      finalTier: bossSectionIdx + 1,
       finalBossLevel: finalState.slotLevel,
-      teamOverwhelmingLevel: units[0]?.statInfo?.total?.shinsuCoreLevel ?? Math.max(0, Number(prog.shinsuCoreLevel || 0)),
-      finalBossOverwhelmingLevel: finalState.section?.ovw ?? 0,
+      finalBossOverwhelmingLevel: finalState.stats.overwhelmingLevel,
+      teamOverwhelmingLevel,
       aliveCount,
       teamCount: units.length,
       invincibilityDispelledCount,
       comboLabel: units[0]?.statInfo?.comboLabel || "",
+      airshipId: units[0]?.statInfo?.airshipId || "none",
+      airshipName: units[0]?.statInfo?.airshipName || "Aucun",
       timeline,
       units: units.map(u => {
         const ms = u.multSums;
-        const avgMults = ms.n > 0 ? {
-          mDef: ms.mDef / ms.n,
-          mType: ms.mType / ms.n,
-          mCrit: ms.mCrit / ms.n,
-          mFaction: ms.mFaction / ms.n,
-          mFinal: ms.mFinal / ms.n,
-          mOverwhelming: ms.mOverwhelming / ms.n,
-          hitProb: ms.hitProb / ms.n
-        } : null;
+        const n = Math.max(1, ms.n);
+        const soulLv = u.ignSet.soulLv || 0;
         return {
           slotIndex: u.slotIndex,
-          row: u.row,
           charId: u.char.id,
           name: u.char.name,
           rarity: u.char.rarity,
           faction: u.char.faction,
           role: u.char.role,
           attackType: u.char.attackType,
+          row: u.row,
           shinsuLevel: u.statInfo.slotLevel,
-          isHighLink: Boolean(u.cfg.isHighLink),
-          set: u.ignSet.id === "none" ? "none" : u.cfg.set,
-          soulLv: u.ignSet.soulLv || 0,
-          setName: u.ignSet.name,
-          slot4: u.cfg.slot4,
-          slot5: u.cfg.slot5,
-          totalDamage: u.totalDamage,
-          sharePct: totalBossDamage > 0 ? (u.totalDamage / totalBossDamage) * 100 : 0,
-          damageBySource: u.damageBySource,
-          healingDone: u.healingDone,
-          damageTaken: u.damageTaken,
-          ultimatesCast: u.ultimatesCast,
-          dispelsDone: u.dispelsDone,
+          isHighLink: Boolean(u.cfg?.isHighLink),
+          set: u.ignSet.id,
+          soulLv,
           alive: u.alive,
           diedAt: u.diedAt,
-          baseAttack: u.statInfo.total.attack,
-          baseHp: u.statInfo.total.health,
-          avgMults
+          totalDamage: u.totalDamage,
+          barrierDamage: u.barrierDamage,
+          sharePct: totalBossDamage > 0 ? (u.totalDamage / totalBossDamage) * 100 : 0,
+          damageBySource: u.damageBySource,
+          ultimatesCast: u.ultimatesCast,
+          hitsLanded: u.hitsLanded,
+          hitsTotal: u.hitsTotal,
+          critsLanded: u.critsLanded,
+          dispelsDone: u.dispelsDone,
+          healingDone: u.healingDone,
+          baseStats: u.statInfo.total,
+          avgMults: {
+            mDef: ms.mDef / n,
+            mType: ms.mType / n,
+            mCrit: ms.mCrit / n,
+            mFaction: ms.mFaction / n,
+            mFinal: ms.mFinal / n,
+            mOverwhelming: ms.mOverwhelming / n,
+            hitProb: ms.hitProb / n
+          }
         };
       })
     };
   }
 
   const API = {
-    TruncatePoint3,
-    clamp,
-    getSlotRow,
+    LIMIT_BREAK_MULT,
+    getLimitBreakMult,
     getShinsuMult,
     getSlotGradeMult,
-    getLimitBreakMult,
-    computeTeamFactionCombo,
+    getSlotRow,
     getFactionRelationRatio,
+    computeTeamFactionCombo,
     computeUnitTotalStats,
     getBossStateForDamage,
     getBossStateFromSection,
