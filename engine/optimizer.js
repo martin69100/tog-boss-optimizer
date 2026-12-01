@@ -492,6 +492,7 @@
                 if (sim.totalDamage > bestSim.totalDamage * 1.0001) {
                   bestSim = sim;
                   team = trial;
+                  improved = true;
                 }
               }
             }
