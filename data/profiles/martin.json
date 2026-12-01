@@ -1,7 +1,7 @@
 {
   "profileId": "martin",
   "displayName": "Martin (HorizonFR)",
-  "updatedAt": "2026-12-01T21:55:00.000Z",
+  "updatedAt": "2026-12-01T22:35:00.000Z",
   "shinsuLevel": 1825,
   "shinsuSlotLevels": [
     1845,
@@ -29,7 +29,7 @@
     "rafflesia": 0,
     "bari": 16,
     "mago": 0,
-    "asura": 0,
+    "asura": 19,
     "capelinel": 0
   },
   "triEssenceByType": {

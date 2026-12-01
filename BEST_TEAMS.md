@@ -7,7 +7,7 @@
 
 | Profil | Liens Shinsu (combat) | Noyau Boss | Box & Collabs | Principales Armes d'Âme |
 | :--- | :--- | :---: | :--- | :--- |
-| **Martin (`HorizonFR`)** | `1845 / 1845 / 1845 / 1837 / 1825` | `7` | 143 héros (6 TransBoss · Sans Collab) | Doris `30`, Runda `23`, Bari `16`, El `15`, Sundance `15` |
+| **Martin (`HorizonFR`)** | `1845 / 1845 / 1845 / 1837 / 1825` | `7` | 143 héros (6 TransBoss · Sans Collab) | Doris `30`, Runda `23`, Asura `19`, Bari `16`, El `15`, Sundance `15` |
 | **Lune (`Zénith`)** | `2339 / 2321 / 2321 / 2321 / 2321` | `27` | 150 héros (4 TransBoss · Sans Collab) | Doris `30`, Runda `30`, Sundance `30`, Bari `23`, Asura `20`, Capelinel `14`, Mago `9` |
 | **Who (`Zénith`)** | `2564 / 2544 / 2544 / 2544 / 2544` | `47` | 150 héros (150 TransBoss · Sans Collab) | Doris `30`, Runda `30`, Capelinel `21`, Asura `14`, Bari `10`, El `6`, Sundance `5` |
 | **Karasu (`Zénith`)** | `2302 / 2283 / 2283 / 2283 / 2283` | `63` | 162 héros (162 TransBoss · Avec Collab) | Doris `30`, Runda `30`, Asura `29`, El `15`, Bari `9`, Mago `6`, Sundance `5` |
@@ -75,7 +75,7 @@
 
 | Pos. · Lien | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé |
 | :---: | :--- | :--- | :--- | :--- |
-| **FRONT · `1845`** | **[Family Head] Khun Edahn** *(EX · LB 21 · EE 40 · Rév. 8 · Core +1)* | **Asura** `+20` | **Dégâts Crit / Perçage Mag.** | **Carry principal (`41.658 T` · `97.1%` DPS)** : doit impérativement être sur un lien **`1845`** |
+| **FRONT · `1845`** | **[Family Head] Khun Edahn** *(EX · LB 21 · EE 40 · Rév. 8 · Core +1)* | **Asura (Âme 19)** | **Dégâts Crit / Perçage Mag.** | **Carry principal (`41.658 T` · `97.1%` DPS)** : doit impérativement être sur un lien **`1845`** |
 | **FRONT · `1837`** | **[Donghae] Hatz** *(SSR `3★ Arc-en-ciel` · EE 20 · Rév. 1)* *(ou **`[Yellow Feathers] Gyetang`** `1★ Violette · EE 10` en `#2` à `42.234 T`)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | **Aura Capelinel FRONT** sur Edahn EX + **Dispel 3** + shred DÉF *(ou `-60%` Rés. Mag. Skill Lv.3 avec Gyetang)* |
 | **FRONT/BACK · `1825`** | **[Deadly Martial Arts] Shibisu** *(SSR `3★ Rouges` · EE 10 · Skill Lv.5)* | **Runda** `+20` | Rés. Mag. / Rés. Phys. | **`-80%` Rés. Mag. / Phys.** (`Skill Lv.5` débloqué dès `LB 11` = `2★ Rouges`) + `-65.6%` d'impact sur le score |
 | **BACK · `1845`** | **[Guide of Spirits] Albelda** *(SSR+ `5★` · EE 35 · Rév. 5)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | `-100%` Rés. Jaune, `+100%` Dégâts Mag. subis, `+72` Hâte, `-2s` CD actives & boucliers Runda 23 |
@@ -83,7 +83,7 @@
 
 > [!TIP]
 > **Variantes Domination 9 (`Core +1` d'Elliot)** :
-> - **Variante `#3` (`41.168 T` · Palier 135 · `Dom 9 vs 15`)** : **`Khun Edahn EX`** (`1845` FRONT `Asura`) + **`[Ruler of the 44th Floor] Khun Royale Elliot`** (`1845` FRONT `Capelinel`) + **`Shibisu`** (`1825` `Runda`) + **`Albelda`** (`1837` `Runda 23`) + **`White`** (`1845` BACK `Rafflesia`).
+> - **Variante `#3` (`41.168 T` · Palier 135 · `Dom 9 vs 15`)** : **`Khun Edahn EX`** (`1845` FRONT `Asura 19`) + **`[Ruler of the 44th Floor] Khun Royale Elliot`** (`1845` FRONT `Capelinel`) + **`Shibisu`** (`1825` `Runda`) + **`Albelda`** (`1837` `Runda 23`) + **`White`** (`1845` BACK `Rafflesia`).
 > - **Plan B Full `5★` (`26.659 T` · Palier 133 · `Dom 9`)** : si `Shibisu` (`3★ Rouges`) ou `Gyetang` (`1★ Violette`) tombent avant 90s en combat réel, repasser sur `Edahn EX + Elliot + Hwaryun` (FRONT) et `Albelda + White` (BACK).
 
 *(Lune `uwb_zygaena_land` re-vérifié sur le nouveau moteur DB : **`88.837 P` (`88 836.559 T`)** avec `[Family Head] Yirang Yeon` carry #1.)*
