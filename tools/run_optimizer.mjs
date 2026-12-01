@@ -87,14 +87,28 @@ function printSingleTeam(entry, labelOverride) {
   if (entry.synergies && entry.synergies.length) {
     console.log(`    Synergies : ${entry.synergies.filter(x => !x.startsWith("Vaisseau :")).join(" · ")}`);
   }
+  const shortStat = (k) => ({
+    critBonusRating: "CritDmg",
+    critRating: "CritRate",
+    magicPierceRating: "MagPierce",
+    physicalPierceRating: "PhysPierce",
+    magicResistRating: "MagRes",
+    physicalResistRating: "PhysRes",
+    debuffAccuracy: "EffAcc",
+    debuffDodge: "EffRes",
+    critReduceRating: "CritRed",
+    critResistRating: "CritRes"
+  }[k] || k || "?");
   for (let i = 0; i < s.units.length; i++) {
     const u = s.units[i];
+    const spec = entry.team && entry.team[i];
+    const s45Tag = spec && spec.set !== "none" ? ` [${shortStat(spec.slot4)}/${shortStat(spec.slot5)}]` : "";
     const marg = entry.marginalImpacts ? ` | Impact -${entry.marginalImpacts[i]}%` : "";
     const status = u.alive ? "OK" : `Mort @${u.diedAt}s`;
     const hlTag = u.isHighLink ? `[HL ${u.shinsuLevel}]` : `[Lv.${u.shinsuLevel}]`;
     const soulTag = u.soulLv > 0 ? `${u.set}(Âme ${u.soulLv})` : u.set;
     console.log(
-      `    [${u.row.padEnd(5)}] ${hlTag.padEnd(10)} ${u.name.padEnd(36)} (${u.rarity.padEnd(4)} ${u.faction.padEnd(5)}) | Set: ${soulTag.padEnd(18)} | ${formatDmg(u.totalDamage).padEnd(20)} (${u.sharePct.toFixed(1).padStart(5)}%)${marg} | ${status}`
+      `    [${u.row.padEnd(5)}] ${hlTag.padEnd(10)} ${u.name.padEnd(36)} (${u.rarity.padEnd(4)} ${u.faction.padEnd(5)}) | Set: ${(soulTag + s45Tag).padEnd(36)} | ${formatDmg(u.totalDamage).padEnd(20)} (${u.sharePct.toFixed(1).padStart(5)}%)${marg} | ${status}`
     );
   }
 }

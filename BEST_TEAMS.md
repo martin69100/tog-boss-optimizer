@@ -70,14 +70,14 @@
 | **BACK** | `1820` | **[Golden Carp] Ju** *(SSR Vert)* | **El (Âme 15)** | Rés. Mag. / Rés. Phys. | Shred `-80%` Rés. Verte + `+160% ATQ` |
 
 ### 1.4 Zigena — Jaune (`uwb_zygaena_light` · `3 FRONT / 2 BACK` · Liens `1845×3 / 1837 / 1825`)
-- **Simulé #1 (`49.171 T` · Palier 135 · `Domination 8 vs 15` · Gyetang)** / **`#2` (`46.931 T` · Dispel 3 · Donghae Hatz)** *(contre `42.892 T` avant Asura 19, soit **+14.6%**, et `10.088 T` / Palier 131–132 sur la 1re capture `Lux Imperium Niv. 0`)*
-- **Vaisseau** : **Aquila Nova (`Niv. 20 · Comp. 4/5`)** — *ne **jamais** laisser `Lux Imperium Niv. 0` !*
+- **Simulé #1 (`49.811 T` · Palier 135 · `Domination 8 vs 15` · Gyetang)** *(`49.171 T` avec Aquila Niv. 20)* / **`#2` (`46.931 T` · Dispel 3 · Donghae Hatz)** *(contre `42.892 T` avant Asura 19, soit **+14.6%**, et `10.088 T` / Palier 131–132 sur la 1re capture `Lux Imperium Niv. 0`)*
+- **Vaisseau** : **Aquila Nova (`Niv. 23 · Comp. 4/5`)** — *ne **jamais** laisser `Lux Imperium Niv. 0` !*
 
 | Pos. · Lien | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé |
 | :---: | :--- | :--- | :--- | :--- |
-| **FRONT · `1845`** | **[Family Head] Khun Edahn** *(EX · LB 21 · EE 40 · Rév. 8 · Core +1)* | **Asura (Âme 19)** | **Dégâts Crit / Perçage Mag.** | **Carry principal (`47.981 T` · `97.6%` DPS)** : doit impérativement être sur un lien **`1845`** |
-| **FRONT · `1837`** | **[Yellow Feathers] Gyetang** *(SSR `1★ Violette` · EE 10 · Skill Lv.3)* *(ou **`[Donghae] Hatz`** `3★ Arc-en-ciel · EE 20` en `#2` à `46.931 T`)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | **Aura Capelinel FRONT** sur Edahn EX + **`-60%` Rés. Mag.** (`Skill Lv.3`) — passe `#1` devant Hatz grâce au scaling `Asura 19` *(ou Hatz pour Dispel 3)* |
-| **FRONT · `1825`** | **[Deadly Martial Arts] Shibisu** *(SSR `3★ Rouges` · EE 10 · Skill Lv.5)* | **Runda** `+20` | Rés. Mag. / Rés. Phys. | **`-80%` Rés. Mag. / Phys.** (`Skill Lv.5` débloqué dès `LB 11` = `2★ Rouges`) + `-68.4%` d'impact sur le score |
+| **FRONT-Gauche · `1845`** | **[Family Head] Khun Edahn** *(EX · LB 21 · EE 40 · Rév. 8 · Core +1)* | **Asura (Âme 19)** | **Dégâts Crit (+48%) / Taux Crit (+32%)** | **Carry principal (`47.981 T` · `97.6%` DPS)** : doit être sur **`1845`** et **impérativement avoir `Taux Crit` en Slot 5** face aux `140%` Rés. Crit de Zigena (`39.52 T` Palier 134 en `Perçage Mag.` vs `49.81 T` Palier 135 en `Taux Crit`, soit **+26% DPS**) |
+| **FRONT-Droite · `1837`** | **[Yellow Feathers] Gyetang** *(SSR `1★ Violette` · EE 10 · Skill Lv.3)* *(ou **`[Donghae] Hatz`** `3★ Arc-en-ciel · EE 20` en `#2` à `46.931 T`)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | **Aura Capelinel FRONT** sur Edahn EX + **`-60%` Rés. Mag.** (`Skill Lv.3`) — sur l'aile droite (jamais au centre) pour survivre *(ou Hatz pour Dispel 3)* |
+| **FRONT-Centre · `1825`** | **[Deadly Martial Arts] Shibisu** *(SSR `3★ Rouges` · EE 10 · Rév. 3 · Skill Lv.5)* | **Runda** `+20` | Rés. Mag. / Rés. Phys. | **Ancre centrale FRONT-Centre** (`3★ Rouges · Rév. 3`) + **`-80%` Rés. Mag. / Phys.** (`Skill Lv.5` dès `LB 11`) + `-68.4%` d'impact sur le score |
 | **BACK · `1845`** | **[Guide of Spirits] Albelda** *(SSR+ `5★` · EE 35 · Rév. 5)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | `-100%` Rés. Jaune, `+100%` Dégâts Mag. subis, `+72` Hâte, `-2s` CD actives & boucliers Runda 23 |
 | **BACK · `1845`** | **[Noble Swordsman] White** *(SSR+ `5★` · EE 35 · Rév. 5)* | **Rafflesia** `+20` | **Dégâts Crit / Perçage Phys.** | Sub-DPS & Brise-Barrière (`1.012 T` · `2.1%` DPS) |
 

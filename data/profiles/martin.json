@@ -112,7 +112,7 @@
     },
     "aquila_nova": {
       "owned": true,
-      "level": 20,
+      "level": 23,
       "skillLv": 4
     },
     "albatross": {
@@ -426,7 +426,7 @@
       "owned": true,
       "lb": 12,
       "ee": 10,
-      "rev": 0,
+      "rev": 3,
       "transPve": 0,
       "transBoss": 0
     },
