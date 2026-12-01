@@ -409,7 +409,7 @@
     "106": {
       "owned": true,
       "lb": 9,
-      "ee": 0,
+      "ee": 10,
       "rev": 0,
       "transPve": 0,
       "transBoss": 0
@@ -424,7 +424,7 @@
     },
     "108": {
       "owned": true,
-      "lb": 0,
+      "lb": 12,
       "ee": 10,
       "rev": 0,
       "transPve": 0,
@@ -536,7 +536,7 @@
     },
     "203": {
       "owned": true,
-      "lb": 8,
+      "lb": 9,
       "ee": 0,
       "rev": 0,
       "transPve": 0,
@@ -643,8 +643,8 @@
     },
     "228": {
       "owned": true,
-      "lb": 6,
-      "ee": 0,
+      "lb": 7,
+      "ee": 10,
       "rev": 0,
       "transPve": 0,
       "transBoss": 0
