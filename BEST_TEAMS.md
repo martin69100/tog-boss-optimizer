@@ -7,7 +7,7 @@
 
 | Profil | Liens Shinsu (combat) | Noyau Boss | Box & Collabs | Principales Armes d'Âme |
 | :--- | :--- | :---: | :--- | :--- |
-| **Martin (`HorizonFR`)** | `1840 / 1840 / 1840 / 1824 / 1820` | `7` | 143 héros (6 TransBoss · Sans Collab) | Doris `30`, Runda `23`, Bari `16`, El `15`, Sundance `15` |
+| **Martin (`HorizonFR`)** | `1845 / 1845 / 1845 / 1837 / 1825` | `7` | 143 héros (6 TransBoss · Sans Collab) | Doris `30`, Runda `23`, Bari `16`, El `15`, Sundance `15` |
 | **Lune (`Zénith`)** | `2339 / 2321 / 2321 / 2321 / 2321` | `27` | 150 héros (4 TransBoss · Sans Collab) | Doris `30`, Runda `30`, Sundance `30`, Bari `23`, Asura `20`, Capelinel `14`, Mago `9` |
 | **Who (`Zénith`)** | `2564 / 2544 / 2544 / 2544 / 2544` | `47` | 150 héros (150 TransBoss · Sans Collab) | Doris `30`, Runda `30`, Capelinel `21`, Asura `14`, Bari `10`, El `6`, Sundance `5` |
 | **Karasu (`Zénith`)** | `2302 / 2283 / 2283 / 2283 / 2283` | `63` | 162 héros (162 TransBoss · Avec Collab) | Doris `30`, Runda `30`, Asura `29`, El `15`, Bari `9`, Mago `6`, Sundance `5` |
@@ -69,20 +69,22 @@
 | **BACK** | **HL `1840`** | **[Opera Holder] Repellista** *(Rouge)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | Opéra (`+400% ATQ` & `-80% DÉF`) + boucliers Runda |
 | **BACK** | `1820` | **[Golden Carp] Ju** *(SSR Vert)* | **El (Âme 15)** | Rés. Mag. / Rés. Phys. | Shred `-80%` Rés. Verte + `+160% ATQ` |
 
-### 1.4 Zigena — Jaune (`uwb_zygaena_light` · `3 FRONT / 2 BACK` · Moteur DB exact `370 bundles`)
-- **Simulé #1 (Moteur DB + graphes réels)** : **`40.273 T`** *(`Palier 135` · Boss `Lv. 1341` · `Domination 8 vs 15` · `Survie 5/5` · `Dispel 3`)* — **×437** vs l'ancienne compo `White` simulée (`92.117 G`)
-- **Vaisseau** : **Aquila Nova (`Niv. 20 · Comp. 4/5`)**
+### 1.4 Zigena — Jaune (`uwb_zygaena_light` · `3 FRONT / 2 BACK` · Liens `1845×3 / 1837 / 1825`)
+- **Simulé #1 (`40.261 T` · Palier 135 · `Domination 8 vs 15`)** / **`#2` (`40.107 T` · Dispel 3)** *(sur le setup de ta capture avec `Lux Imperium Niv. 0` et `Edahn EX` en `1837`, le simulateur sort **`10.088 T` / Palier 131–132**, exactement ton Palier `132` IG)*
+- **Vaisseau** : **Aquila Nova (`Niv. 20 · Comp. 4/5`)** — *ne **jamais** laisser `Lux Imperium Niv. 0` !*
 
-| Pos. | Shinsu | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé |
-| :---: | :---: | :--- | :--- | :--- | :--- |
-| **FRONT** | **HL `1840`** | **[Family Head] Khun Edahn** *(EX · LB 21 · EE 40 · Rév. 8 · Core +1)* | **Asura** `+20` | **Dégâts Crit / Perçage Mag.** | **Carry principal (`39.109 T` · `97.1%` DPS)** : zones empilées *Slowest Spear* (`0.5s`) + *Marlin Bleu* (`120%` stats) + `-100% ATQ/DÉF Boss` + `-50` Hâte |
-| **FRONT** | `1820` | **[Deadly Martial Arts] Shibisu** *(SSR)* | **Runda** `+20` | Rés. Mag. / Rés. Phys. | Support utilitaire léger & ancre FRONT |
-| **FRONT** | **HL `1824`** | **[Donghae] Hatz** *(SSR)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | **Aura Capelinel FRONT** sur Khun Edahn EX *(ou **`[Ruler of the 44th Floor] Khun Royale Elliot`** en HL `1840` → `38.450 T` · `Domination 9`)* |
-| **BACK** | **HL `1840`** | **[Guide of Spirits] Albelda** *(SSR+)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | **`-100%` Résistance Jaune**, **`+100%` Dégâts Magiques subis**, `+72` Hâte, `-2s` CD actives & boucliers Runda 23 |
-| **BACK** | **HL `1840`** | **[Noble Swordsman] White** *(SSR+)* | **Rafflesia** `+20` | **Dégâts Crit / Perçage Phys.** | Sub-DPS & Brise-Barrière (`1.007 T` · `2.5%` DPS) |
+| Slot IG (Pos. · Shinsu) | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé |
+| :---: | :--- | :--- | :--- | :--- |
+| **Slot 1** (`FRONT` · **HL `1845`**) | **[Family Head] Khun Edahn** *(EX · LB 21 · EE 40 · Rév. 8 · Core +1)* | **Asura** `+20` | **Dégâts Crit / Perçage Mag.** | **Carry principal (`39.370 T` · `97.8%` DPS)** : doit absolument être sur **`1845`**, jamais `1837` |
+| **Slot 2** (`BACK` · **HL `1845`**) | **[Noble Swordsman] White** *(SSR+)* | **Rafflesia** `+20` | **Dégâts Crit / Perçage Phys.** | Sub-DPS & Brise-Barrière (`735 G` · `1.8%`) |
+| **Slot 3** (`FRONT` · **HL `1845`**) | **[Guide of Spirits] Albelda** *(SSR+)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | `-100%` Rés. Jaune, `+100%` Dégâts Mag. subis, `+72` Hâte, `-2s` CD actives & boucliers Runda 23 |
+| **Slot 4** (`BACK` · `1825`) | **[Deadly Martial Arts] Shibisu** *(SSR `0★`)* *(ou **`[Donghae] Hatz`** `3★` pour Dispel 3)* | **Runda** `+20` | Rés. Mag. / Rés. Phys. | `-80%` Rés. Mag./Phys. (`Shibisu`) ou Purge + shred DEF (`Hatz`, `#2` à `40.107 T`) |
+| **Slot 5** (`FRONT` · **HL `1837`**) | **[Yellow Feathers] Gyetang** *(SSR)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | **Aura Capelinel FRONT** sur Edahn EX + `-80%` Rés. Mag. + `+30%` Perçage Mag. |
 
 > [!TIP]
-> **Variante #3 (`38.450 T` · `Domination 9 vs 14`)** : remplacer `[Donghae] Hatz` par **`[Ruler of the 44th Floor] Khun Royale Elliot` (`HL 1840`, `Capelinel +20`)** en FRONT — gagne `+1` Domination (Core Boss `+1`) et du drain EP / shred tout en gardant **Khun Edahn EX** à `93.0%` du DPS (`35.746 T`).
+> **Variantes Domination 9 (`Core +1` d'Elliot)** :
+> - **Variante `#4` (`36.860 T` · Palier 134 · `Dom 9 vs 14`)** : mettre **`[Ruler of the 44th Floor] Khun Royale Elliot`** en `FRONT` `1845` (`Runda Âme 23`), **`Edahn EX`** `FRONT` `1845` (`Asura`), **`Gyetang`** `FRONT` `1825`/`1837` (`Capelinel`), **`Albelda`** `BACK` (`Runda`), **`White`** `BACK` `1845` (`Rafflesia`).
+> - **Plan B Full `5★` (`26.659 T` · Palier 133 · `Dom 9`)** : si `Gyetang`/`Shibisu` tombent tôt en combat réel, repasser sur `Edahn EX + Elliot + Hwaryun` (FRONT) et `Albelda + White` (BACK).
 
 *(Lune `uwb_zygaena_land` re-vérifié sur le nouveau moteur DB : **`88.837 P` (`88 836.559 T`)** avec `[Family Head] Yirang Yeon` carry #1.)*
 

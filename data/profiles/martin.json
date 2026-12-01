@@ -1,14 +1,14 @@
 {
   "profileId": "martin",
   "displayName": "Martin (HorizonFR)",
-  "updatedAt": "2026-11-26T20:40:16.450Z",
-  "shinsuLevel": 1820,
+  "updatedAt": "2026-12-01T21:55:00.000Z",
+  "shinsuLevel": 1825,
   "shinsuSlotLevels": [
-    1840,
-    1840,
-    1840,
-    1824,
-    1820
+    1845,
+    1845,
+    1845,
+    1837,
+    1825
   ],
   "highLinkBonus": 20,
   "shinsuCoreLevel": 7,
@@ -424,7 +424,7 @@
     },
     "108": {
       "owned": true,
-      "lb": 12,
+      "lb": 0,
       "ee": 10,
       "rev": 0,
       "transPve": 0,
@@ -1337,11 +1337,11 @@
     }
   },
   "shinsuLinkLevels": [
-    1620,
-    1620,
-    1620,
-    1601,
-    1600
+    1625,
+    1625,
+    1625,
+    1617,
+    1605
   ],
   "shinsuBlessingLevel": 220
 }
