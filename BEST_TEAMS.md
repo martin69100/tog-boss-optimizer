@@ -18,21 +18,30 @@
 ## 1. Martin (`Martin · HorizonFR`)
 
 ### 1.1 Anguille Électrique (`uc_boss_2` · `3 FRONT / 2 BACK` · 0 Dispel requis)
-- **Validé IG** : **`262.013 T`** *(`262 013 G` · Palier 143 · Boss Niv. `1427` · Domination `10 contre 23` — **+60%** vs `163.955 T` en 5× Distance et **+92%** vs `136.298 T` avec Traumerei)*
-- **Nouvelle référence simulée (moteur DB + 370 bundles exacts)** : **`400.211 T`** *(`Palier 145` · Vaisseau `Vigilantia Niv. 16` · `[Family Head] Yirang Yeon` `302.1 T` BACK HL `1840` Doris 30 + `[13-Month] Ha Yuri` `81.1 T` FRONT HL `1840` Sundance 15 + `[Wolhaiksong] Urek Mazino EX` FRONT HL `1840` Capelinel + `[Flame of Yeon] Khun` FRONT HL `1824` Runda 23 + `[Akrinak] Nen Neya` BACK `1820`)*
-- **Compo IG historiques & axes de grattage** : tester **`[Serpent Master's Offspring] Lilial`** ou **`[Destined Path] Hwaryun`** à la place de Blarode si tu veux garder la base Magie Violette (`Endorsi`), ou passer sur la nouvelle base Physique `Yirang EX + Urek EX + Ha Yuri 13M` (`400.2 T` simulé)
-- **Vaisseau** : **Aquila Nova (`Niv. 20 · Comp. 4/5`)** *(base Magie)* ou **Vigilantia (`Niv. 16 · Comp. 3/5`)** *(base Physique `Yirang`)*
+- **Référence Sans Emprunt (100% Box Martin)** : **`400.56 T`** *(`Palier 145` · Boss Lv. `1442` · `Domination 9 vs 25` — mur de Domination dès `400 T`)* — **Vaisseau** : **`Aquila Nova (Niv. 23 · Comp. 4/5)`** *(ou `Vigilantia Niv. 16` à `400.47 T`)*
+  - `FRONT 1845` **`[Wolhaiksong] Urek Mazino`** (`Capelinel +20` `Dégâts Crit / Perçage Phys.` · `14.7 T` · **Ancre CàC**) + `FRONT 1845` **`[Rebellious Princess] Endorsi`** *(ou `[13-Month] Ha Yuri`)* (`Sundance 15` `Dégâts Crit / Perçage Mag.` · `118.1 T`) + `FRONT 1837` **`[Flame of Yeon] Khun`** (`Runda 23` `Rés. Mag. / Rés. Phys.`) + `BACK 1825` **`[Akrinak] Nen Neya`** (`Runda +20` `Rés. Mag. / Rés. Phys.`) + `BACK 1845` **`[Family Head] Yirang Yeon`** (`Doris 30` `Dégâts Crit / Taux Crit` · **`268.7 T`**, ou `Asura 19` à `400.35 T`).
+- **Base Magie Violette historique (Validée IG)** : **`262.013 T`** *(`262 013 G` · Palier 143 · Boss Niv. `1427` · Domination `10 contre 23` : `Blarode 1825` `Rafflesia` + `Albelda 1837` `Runda 23` + `Khun Flamme 1845` `Capelinel` + `Endorsi Rebelle 1845` `Sundance 15` + `Narae 1845` `Doris 30`)*.
+- **Référence Avec Emprunt DPS `+10 Core` (`#1 [Family Head] Yirang Yeon EX`)** : **`2 339.33 T` (`2.339 P`)** *(`Palier 153` · Boss Lv. `1521` · **`Domination 19 vs 33`** — fait sauter le mur des `400 T` jusqu'à **×5.8** !)*
+- **Vaisseau (Avec Emprunt Yirang)** : **`Vigilantia (Niv. 16 · Comp. 3/5)`** *(ou **`Aquila Nova Niv. 23`** juste derrière à `2 331.21 T`)*
 
-| Pos. | Shinsu | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé |
-| :---: | :---: | :--- | :--- | :--- | :--- |
-| **FRONT** | `1820` | **[One-eyed Wolf] Blarode** *(ou `Lilial SSR+` / `Hwaryun SSR`)* | **Rafflesia** `+20` | Rés. Mag. / Rés. Phys. | **Ancre CàC** en FRONT gauche (`239 G` ATQ < `313 G` Endorsi = **0 vol de Narae**) + `Isolate` |
-| **FRONT** | `1824` | **[Guide of Spirits] Albelda** *(Jaune)* | **Runda (Âme 23)** *(ou `Rafflesia +20`)* | Rés. Mag. / Rés. Phys. | `-200% DÉF`, `-100% Rés. Mag.`, `-100 Vélocité` + boucliers Runda 23 *(ou `+19 T` en Rafflesia)* |
-| **FRONT** | **HL `1840`** | **[Flame of Yeon] Khun** *(Violet)* | **Rafflesia** `+20` | Rés. Mag. / Rés. Phys. | Copie d'ATQ `+300%` + `+120%` Perçage Mag. + `8s` Immunité CC + Sauvetage |
-| **BACK** | **HL `1840`** | **[Rebellious Princess] Endorsi** *(Violet)* | **Doris (Âme 30)** | **Dégâts Crit** / **Perçage Mag.** | Carry principal (`99.9%` DPS) |
-| **BACK** | **HL `1840`** | **[Treasure Hunter] Narae Seonwoo** *(Rouge)* | **Capelinel** `+20` | Rés. Mag. / Rés. Phys. | **Impérativement sur `HL 1840`** — Batterie EP + `+1 680% ATQ` sur Endorsi + **aura Capelinel BACK** |
+| Pos. · Lien | Personnage | Set IW (+ Âme unique) | Stats IW Slot 4 / Slot 5 | Rôle clé (Setup Emprunt `+10 Core`) |
+| :---: | :--- | :--- | :--- | :--- |
+| **FRONT · `1845`** | **[Wolhaiksong] Urek Mazino** *(EX · Box Martin)* | **Capelinel** `+20` | **Dégâts Crit / Perçage Phys.** | **Ancre CàC (`NEAR`)** (`22.7 T`) + `-60%` Rés. Phys. + **aura Capelinel FRONT** |
+| **FRONT · `1845`** | **[Rebellious Princess] Endorsi** *(SSR+ · Box Martin)* | **Sundance (Âme 15)** | **Dégâts Crit / Perçage Mag.** | Sub-DPS (`184.2 T`) — ATQ `307 G` < `484 G` Yirang = **Khun copie bien Yirang** |
+| **FRONT · `1837`** | **[Flame of Yeon] Khun** *(SSR+ · Box Martin)* | **Doris (Âme 30)** | Rés. Mag. / Rés. Phys. | Copie `+300% ATQ` sur **Yirang EX** + **aura Doris 30 sur TOUS les alliés** |
+| **BACK · `1825`** | **[Akrinak] Nen Neya** *(SSR+ · Box Martin)* | **Runda (Âme 23)** | Rés. Mag. / Rés. Phys. | `-80% DÉF`, `+Perçage Phys.`, Purge + **batterie `+100 EP/s` sur Yirang EX** |
+| **BACK · `1845`** | **[Family Head] Yirang Yeon** *(EX · **EMPRUNT `+10 Core`**)* | **Mago (Âme 30)** *(ou `Asura 30` / `Sundance 30`)* | **Dégâts Crit / Taux Crit (+32%)** | **Carry principal (`2 129.2 T` · `91.0%` DPS)** · Domination `+10` (`1 844 T` si `Asura 30`, `1 710 T` si `Sundance 30`) |
+
+> [!TIP]
+> **Classement des meilleurs emprunts DPS (`+10 Core`, Arme d'Âme `30` de l'ami)** :
+> 1. **`[Family Head] Yirang Yeon` EX (`Mago 30` [Taux Crit]) — `2 339.33 T`** *(Palier 153 · `Dom 19`)*
+> 2. **`[Leviathan] Bam` (`Sundance 30` [Taux Crit] en `FRONT · 1845`) — `1 477.11 T`** *(Palier 151 · `Dom 18`)*
+> 3. **`[Wolhaiksong] Urek Mazino` EX (`Asura 30` [Taux Crit] en `FRONT · 1845`) — `1 432.97 T`** *(Palier 151 · `Dom 19`)*
+> 4. **`[Family Head] Gustang` EX (`Mago 30` [Taux Crit] en `FRONT · 1845`) — `1 145.51 T`** *(Palier 151 · `Dom 18`)*
+> 5. **`[Family Head] Khun Edahn` EX (`Asura 30` · `1 142.05 T`)** / **`[Rebellious Princess] Endorsi` (`Sundance 30` hybride Yirang · `1 060.93 T`, ou `143.99 T` en Magie pure)**
 
 > [!WARNING]
-> **Règle d'or vérifiée IG contre l'Anguille** : **zéro Traumerei** (ses invocations font tourner les AoE du boss sur Endorsi : `9,633 J` subis sur Martin, `66,101 J` sur San) + **Blarode jamais sur un `HL 1840`** et équipé **100% défensif (`Rés. Mag. / Rés. Phys.`, sans `%ATQ`)** pour qu'il reste sous l'ATQ d'Endorsi et ne vole jamais Narae.
+> **Règle d'or vérifiée IG contre l'Anguille** : **zéro Traumerei** (ses invocations font tourner les AoE du boss sur le BACK) et toujours garder une **Ancre CàC (`Urek EX` ou `Blarode`) en `FRONT`** pour éviter la pénalité `0 NEAR`. En base Magie Violette pure, `Blarode` ne doit jamais être sur un `HL 1845` ni en `%ATQ` pour ne pas voler `Narae`.
 
 ### 1.2 Administrateur du Sanctuaire (`sanctuary_diff_1` · `3 FRONT / 2 BACK` · Dispel 5/5)
 - **Simulé** : **`371.6 T`**

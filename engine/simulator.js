@@ -172,7 +172,7 @@
       const tc = teamConfigs[i];
       if (!tc || tc.set !== unitConfig.set) continue;
       if ((tc.iwMode || iwMode) === "none") continue;
-      if (tc.iwSoulLv !== undefined && tc.iwSoulLv !== null && Number(tc.iwSoulLv) <= 0) continue;
+      if (tc.iwSoulLv !== undefined && tc.iwSoulLv !== null) continue;
       const ch = DB.CHARACTERS.find(c => c.id === tc.charId);
       const isCarryRole = ch && ch.role !== "Support" && ch.role !== "Tank";
       const slv = Number(tc.shinsuLevel || prog?.shinsuLevel || 0);
@@ -1097,6 +1097,7 @@
         // IW set runtime states
         asuraRage: 0,
         magoStacks: 0,
+        nextMagoTickAt: ignSet.bonus4p?.periodicCritStack ? ignSet.bonus4p.periodicCritStack.interval : 999,
         raihannaDone: !ignSet.bonus4p?.firstHitBurst,
         nextRaiihannaEpAt: ignSet.bonus4p?.periodicEnergy ? ignSet.bonus4p.periodicEnergy.interval : 999,
         ideaLeft: ignSet.bonus4p?.ultEnergyRefund ? ignSet.bonus4p.ultEnergyRefund.maxTriggers : 0,
@@ -1509,10 +1510,17 @@
       if (u.ignSet.bonus4p?.onSelfEnergyDrainStack && u.magoStacks >= u.ignSet.bonus4p.onSelfEnergyDrainStack.maxStacks) {
         defIgnore = Math.max(defIgnore, u.ignSet.bonus4p.onSelfEnergyDrainStack.defIgnoreAtMax);
       }
+      if (u.ignSet.bonus4p?.periodicCritStack && u.magoStacks >= u.ignSet.bonus4p.periodicCritStack.maxStacks) {
+        defIgnore = Math.max(defIgnore, u.ignSet.bonus4p.periodicCritStack.defIgnoreAtMax);
+      }
       if (!u.raihannaDone && u.ignSet.bonus4p?.firstHitBurst) {
         u.raihannaDone = true;
         effRate += u.ignSet.bonus4p.firstHitBurst.attackRatingBonus;
         if (u.ignSet.bonus4p.firstHitBurst.guaranteedHit) guaranteedHit = true;
+        if (u.ignSet.bonus4p.firstHitBurst.postAtkBuff) {
+          const pb = u.ignSet.bonus4p.firstHitBurst.postAtkBuff;
+          addUnitBuff(u, "raihanna_30", tCurrent + pb.duration, { attackRating: pb.attackRating }, 1);
+        }
       }
 
       const nHits = Math.max(1, hits || 1);
@@ -2235,7 +2243,7 @@
       if (u.ignSet.bonus4p?.rowBarrierPulse) {
         const rp = u.ignSet.bonus4p.rowBarrierPulse;
         for (const ally of units) {
-          if (ally.row === u.row) {
+          if (rp.allAllies || ally.row === u.row) {
             ally.shieldHp += Math.round(u.maxHp * rp.shieldMaxHpRatio);
             addUnitBuff(ally, "runda_row", rp.duration, rp.stats, 1);
           }
@@ -2244,17 +2252,17 @@
       if (u.ignSet.bonus4p?.rowBarrierPierce) {
         const cp = u.ignSet.bonus4p.rowBarrierPierce;
         for (const ally of units) {
-          if (ally.row === u.row) {
+          if (cp.allAllies || ally.row === u.row) {
             ally.shieldHp += Math.round(u.statInfo.total.attack * cp.shieldAtkRate);
             addUnitBuff(ally, "capelinel_row", cp.duration, cp.allyStats, 1);
           }
         }
         addBossDebuff("capelinel_boss", cp.duration, cp.bossStats, 1);
       }
-      if (u.ignSet.bonus4p?.backBarrierPulse && u.row === "BACK") {
+      if (u.ignSet.bonus4p?.backBarrierPulse && (u.ignSet.bonus4p.backBarrierPulse.allAllies || u.row === "BACK")) {
         const bp = u.ignSet.bonus4p.backBarrierPulse;
         for (const ally of units) {
-          if (ally.row === "BACK") {
+          if (bp.allAllies || ally.row === "BACK") {
             ally.shieldHp += Math.round(u.statInfo.total.attack * bp.shieldAtkRate);
             addUnitBuff(ally, "doris_back", bp.duration, bp.stats, 1);
           }
@@ -2307,10 +2315,8 @@
           }
           if (hadDoris) {
             drainBossEnergy(u, 300);
-            if (units.some(x => x.alive && x.row === "BACK" && x.ignSet.id === "doris" && x.ignSet.soulLv >= 30)) {
-              for (const ally of units) {
-                if (ally.alive && ally.row === "BACK") addUnitBuff(ally, "doris_break_30", tCurrent + 8.0, { attackHaste: 20 });
-              }
+            if (units.some(x => x.alive && x.ignSet.id === "doris" && x.ignSet.soulLv >= 30)) {
+              addBossDebuff("doris_break_boss", tCurrent + 8.0, { haste: -20 }, 1);
             }
           }
         }
@@ -2532,10 +2538,18 @@
           }
         }
 
-        // Raihanna & Runda IW timers
+        // Raihanna, Mago 30 & Runda IW timers
         if (t >= u.nextRaiihannaEpAt && u.ignSet.bonus4p?.periodicEnergy) {
           u.energy = Math.min(CFG.MAX_ENERGY, u.energy + u.ignSet.bonus4p.periodicEnergy.amount);
           u.nextRaiihannaEpAt = t + u.ignSet.bonus4p.periodicEnergy.interval;
+        }
+        if (t >= u.nextMagoTickAt && u.ignSet.bonus4p?.periodicCritStack) {
+          const pcs = u.ignSet.bonus4p.periodicCritStack;
+          if (u.magoStacks < pcs.maxStacks) {
+            u.magoStacks++;
+            addUnitBuff(u, "mago_30_stack", 999, { critRating: pcs.critPerStack * u.magoStacks, critBonusRating: pcs.critBonusPerStack * u.magoStacks }, 1);
+          }
+          u.nextMagoTickAt = t + pcs.interval;
         }
         if (u.shieldHp > 0 && u.buffs.some(b => b.key === "runda_row")) {
           u.energy = Math.min(CFG.MAX_ENERGY, u.energy + 100 * dt);
@@ -2561,15 +2575,21 @@
           }
           if (u.asuraRage > 0 && u.ignSet.bonus4p?.rageUltBuff) {
             const rb = u.ignSet.bonus4p.rageUltBuff;
-            addUnitBuff(u, "asura_rage", t + rb.duration, { attackRating: u.asuraRage * rb.atkPerStack }, 1);
+            const asuraStats = { attackRating: u.asuraRage * rb.atkPerStack };
+            if (rb.ultPiercePerStack) asuraStats.ultimatePierceRating = u.asuraRage * rb.ultPiercePerStack;
+            addUnitBuff(u, "asura_rage", t + rb.duration, asuraStats, 1);
             u.asuraRage = 0;
+          }
+          if (u.ignSet.bonus4p?.periodicCritStack?.skillAtkBuff && u.magoStacks >= u.ignSet.bonus4p.periodicCritStack.maxStacks) {
+            const sab = u.ignSet.bonus4p.periodicCritStack.skillAtkBuff;
+            addUnitBuff(u, "mago_30_atk", t + sab.duration, { attackRating: sab.attackRating }, 1);
           }
 
           // IW barrier pulses on Ult
           if (u.ignSet.bonus4p?.rowBarrierPulse && t >= u.rundaReadyAt) {
             const rp = u.ignSet.bonus4p.rowBarrierPulse;
             for (const ally of units) {
-              if (ally.alive && ally.row === u.row) {
+              if (ally.alive && (rp.allAllies || ally.row === u.row)) {
                 ally.shieldHp += Math.round(u.maxHp * rp.shieldMaxHpRatio);
                 addUnitBuff(ally, "runda_row", t + rp.duration, rp.stats, 1);
               }
@@ -2579,7 +2599,7 @@
           if (u.ignSet.bonus4p?.rowBarrierPierce && t >= u.capelinelReadyAt) {
             const cp = u.ignSet.bonus4p.rowBarrierPierce;
             for (const ally of units) {
-              if (ally.alive && ally.row === u.row) {
+              if (ally.alive && (cp.allAllies || ally.row === u.row)) {
                 ally.shieldHp += Math.round(uStats.attack * cp.shieldAtkRate);
                 addUnitBuff(ally, "capelinel_row", t + cp.duration, cp.allyStats, 1);
               }
@@ -2587,10 +2607,10 @@
             addBossDebuff("capelinel_boss", t + cp.duration, cp.bossStats, 1);
             u.capelinelReadyAt = t + cp.cooldown;
           }
-          if (u.ignSet.bonus4p?.backBarrierPulse && u.row === "BACK" && t >= u.dorisReadyAt) {
+          if (u.ignSet.bonus4p?.backBarrierPulse && (u.ignSet.bonus4p.backBarrierPulse.allAllies || u.row === "BACK") && t >= u.dorisReadyAt) {
             const bp = u.ignSet.bonus4p.backBarrierPulse;
             for (const ally of units) {
-              if (ally.alive && ally.row === "BACK") {
+              if (ally.alive && (bp.allAllies || ally.row === "BACK")) {
                 ally.shieldHp += Math.round(uStats.attack * bp.shieldAtkRate);
                 addUnitBuff(ally, "doris_back", t + bp.duration, bp.stats, 1);
               }
@@ -2609,6 +2629,10 @@
           u.cdActive1 = t + Math.max(2.0, u.cdActive1Base * cdMult);
           u.busyUntil = t + 0.75 / hMultAnim;
           u.energy = Math.min(CFG.MAX_ENERGY, u.energy + (u.epGainA1 || CFG.DEFAULT_ACTIVE_GET_ENERGY));
+          if (u.ignSet.bonus4p?.periodicCritStack?.skillAtkBuff && u.magoStacks >= u.ignSet.bonus4p.periodicCritStack.maxStacks) {
+            const sab = u.ignSet.bonus4p.periodicCritStack.skillAtkBuff;
+            addUnitBuff(u, "mago_30_atk", t + sab.duration, { attackRating: sab.attackRating }, 1);
+          }
           fireListeners(u, "USE_ACTIVE_SKILL");
           executeSkillById(u.active1Id, u, "ACTIVE1");
           continue;
@@ -2619,6 +2643,10 @@
           u.cdActive2 = t + Math.max(2.0, u.cdActive2Base * cdMult);
           u.busyUntil = t + 0.75 / hMultAnim;
           u.energy = Math.min(CFG.MAX_ENERGY, u.energy + (u.epGainA2 || CFG.DEFAULT_ACTIVE_GET_ENERGY));
+          if (u.ignSet.bonus4p?.periodicCritStack?.skillAtkBuff && u.magoStacks >= u.ignSet.bonus4p.periodicCritStack.maxStacks) {
+            const sab = u.ignSet.bonus4p.periodicCritStack.skillAtkBuff;
+            addUnitBuff(u, "mago_30_atk", t + sab.duration, { attackRating: sab.attackRating }, 1);
+          }
           fireListeners(u, "USE_ACTIVE_SKILL");
           executeSkillById(u.active2Id, u, "ACTIVE2");
           continue;
@@ -2630,7 +2658,7 @@
           u.nextNormalAt = t + u.normalAnimDur / hMult;
           u.energy = Math.min(CFG.MAX_ENERGY, u.energy + CFG.ENERGY_ATTACK);
           if (u.ignSet.bonus4p?.rageStackOnBasic) {
-            u.asuraRage = Math.min(u.ignSet.bonus4p.rageStackOnBasic.maxStacks, u.asuraRage + 1);
+            u.asuraRage = Math.min(u.ignSet.bonus4p.rageStackOnBasic.maxStacks, u.asuraRage + (u.ignSet.bonus4p.rageStackOnBasic.perHit || 1));
           }
           if (u.ignSet.bonus4p?.hitBarrierOnNormal) {
             u.hitBarrier = Math.min(u.ignSet.bonus4p.hitBarrierOnNormal.maxStacks, u.hitBarrier + 1);

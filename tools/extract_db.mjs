@@ -115,21 +115,26 @@ const IGNITION_EFFECTS = {
   },
   mago: {
     id: "mago", name: "Mago (4p · Drain EP & Crit)", roleTag: "DPS Drain EP", category: "dps",
-    summary: "2p: +10% ATQ & +10% Crit | 4p: Sur drain EP : +10% Dégâts Crit/stack (max +50%) + ignore 20% DÉF.",
+    summary: "2p: +10% ATQ & +10% Crit (Âme 15: +20% / +15%) | 4p: Sur drain EP : +10% Dégâts Crit/stack (max +50%) + ignore 20% DÉF ; Âme 30: +8% Crit & +16% Dégâts Crit / 4s (max 5), ignore 40% DÉF & +250% ATQ sur Comp./Ult (5s).",
     bonus2p: { attackRating: 0.10, critRating: 0.10 },
-    bonus4p: { onSelfEnergyDrainStack: { maxStacks: 5, critBonusPerStack: 0.10, defIgnoreAtMax: 0.20 } }
+    soulBonus2p: { attackRating: 0.20, critRating: 0.15 },
+    bonus4p: { onSelfEnergyDrainStack: { maxStacks: 5, critBonusPerStack: 0.10, defIgnoreAtMax: 0.20 } },
+    soulBonus4p: { periodicCritStack: { interval: 4.0, maxStacks: 5, critPerStack: 0.08, critBonusPerStack: 0.16, defIgnoreAtMax: 0.40, skillAtkBuff: { duration: 5.0, attackRating: 2.50 } } }
   },
   asura: {
     id: "asura", name: "Asura (4p · Rage Ultime +400% ATQ)", roleTag: "DPS Burst Ultime", category: "dps",
-    summary: "2p: +15% Pierce Ultime | 4p: +1 Rage/auto (max 8) ; Ultime donne +50% ATQ/stack (max +400%, 5s).",
+    summary: "2p: +15% Pierce Ultime (Âme 15: +25%) | 4p: +1 Rage/auto (max 8) ; Ultime donne +50% ATQ/stack (max +400%, 5s) ; Âme 30: +2 Rage/auto, +60% ATQ & +12% Pierce Ultime/stack.",
     bonus2p: { ultimatePierceRating: 0.15 },
-    bonus4p: { rageStackOnBasic: { maxStacks: 8 }, rageUltBuff: { duration: 5.0, atkPerStack: 0.50 } }
+    soulBonus2p: { ultimatePierceRating: 0.25 },
+    bonus4p: { rageStackOnBasic: { maxStacks: 8 }, rageUltBuff: { duration: 5.0, atkPerStack: 0.50 } },
+    soulBonus4p: { rageStackOnBasic: { maxStacks: 8, perHit: 2 }, rageUltBuff: { duration: 5.0, atkPerStack: 0.60, ultPiercePerStack: 0.12 } }
   },
   capelinel: {
     id: "capelinel", name: "Capelinel (4p · Rangée +30% Pierce / -30% Rés)", roleTag: "Support Perforation", category: "support",
     uniqueAura: true, sameRowOnly: true,
-    summary: "2p: +35 ACC Effet & +10 Vélocité | 4p: Bouclier rangée +30% Pierce Phys/Mag ; -30% Rés. Phys/Mag Boss.",
+    summary: "2p: +35 ACC Effet & +10 Vélo (Âme 15: +55 / +20) | 4p: Bouclier rangée (Âme 30: Tous alliés) +30%/+40% Pierce & -30%/-40% Rés. Boss.",
     bonus2p: { debuffAccuracy: 35, haste: 10 },
+    soulBonus2p: { debuffAccuracy: 55, haste: 20 },
     bonus4p: {
       sameRowOnly: true, uniqueAura: true,
       rowBarrierPierce: {
@@ -137,12 +142,20 @@ const IGNITION_EFFECTS = {
         allyStats: { physicalPierceRating: 0.30, magicPierceRating: 0.30 },
         bossStats: { physicalResistRating: -0.30, magicResistRating: -0.30 }
       }
+    },
+    soulBonus4p: {
+      allAllies: true, uniqueAura: true,
+      rowBarrierPierce: {
+        allAllies: true, cooldown: 5.0, duration: 10.0, shieldAtkRate: 8.0,
+        allyStats: { physicalPierceRating: 0.40, magicPierceRating: 0.40 },
+        bossStats: { physicalResistRating: -0.40, magicResistRating: -0.40 }
+      }
     }
   },
   runda: {
     id: "runda", name: "Runda (4p · Rangée +100 EP/s & +50% DÉF)", roleTag: "Support Batterie", category: "support",
     uniqueAura: true, sameRowOnly: true,
-    summary: "2p: +30% PV Max (Âme 15: +50%) | 4p: Bouclier rangée (Âme 30: 100% PV Max) +50% DÉF & +100 EP/s.",
+    summary: "2p: +30% PV Max (Âme 15: +50%) | 4p: Bouclier rangée (Âme 30: Tous alliés, 100% PV Max) +50% DÉF (+50% ATQ à Âme 30) & +100 EP/s.",
     bonus2p: { healthRating: 0.30 },
     soulBonus2p: { healthRating: 0.50 },
     bonus4p: {
@@ -150,23 +163,23 @@ const IGNITION_EFFECTS = {
       rowBarrierPulse: { cooldown: 5.0, duration: 10.0, shieldMaxHpRatio: 0.30, energyPerSec: 100, stats: { defenseRating: 0.50 } }
     },
     soulBonus4p: {
-      sameRowOnly: true, uniqueAura: true,
-      rowBarrierPulse: { cooldown: 5.0, duration: 10.0, shieldMaxHpRatio: 1.00, energyPerSec: 100, stats: { defenseRating: 0.50 } }
+      allAllies: true, uniqueAura: true,
+      rowBarrierPulse: { allAllies: true, cooldown: 5.0, duration: 10.0, shieldMaxHpRatio: 1.00, energyPerSec: 100, stats: { defenseRating: 0.50, attackRating: 0.50 } }
     }
   },
   doris: {
-    id: "doris", name: "Doris (4p · Ligne Arrière +40 Vit. Attaque / +20 Vélo)", roleTag: "Support Vitesse BACK", category: "support",
+    id: "doris", name: "Doris (4p · Vitesse & Vélocité)", roleTag: "Support Vitesse", category: "support",
     uniqueAura: true, backRowOnly: true,
-    summary: "2p: +20 Vélocité (Âme 15: +30) | 4p: Bouclier Ligne Arrière (10s) donnant +40 Vitesse d'Attaque (+20 Vélocité à Âme 30, non-cumulable).",
+    summary: "2p: +20 Vélocité (Âme 15: +30) | 4p: Bouclier BACK (+40 Vélocité) ; Âme 30: Tous alliés (+40 Vélocité & +20 Vit. Attaque, -20 Vélo Boss au break).",
     bonus2p: { haste: 20 },
     soulBonus2p: { haste: 30 },
     bonus4p: {
       backRowOnly: true, uniqueAura: true,
-      backBarrierPulse: { cooldown: 5.0, duration: 10.0, shieldAtkRate: 8.0, enemyEnergyDrainOnBreak: 300, stats: { attackHaste: 40 } }
+      backBarrierPulse: { cooldown: 5.0, duration: 10.0, shieldAtkRate: 8.0, enemyEnergyDrainOnBreak: 300, stats: { haste: 40 } }
     },
     soulBonus4p: {
-      backRowOnly: true, uniqueAura: true,
-      backBarrierPulse: { cooldown: 5.0, duration: 10.0, shieldAtkRate: 8.0, enemyEnergyDrainOnBreak: 300, stats: { attackHaste: 40, haste: 20 } }
+      allAllies: true, uniqueAura: true,
+      backBarrierPulse: { allAllies: true, cooldown: 5.0, duration: 10.0, shieldAtkRate: 8.0, enemyEnergyDrainOnBreak: 300, enemyHasteDebuffOnBreak: -20, stats: { haste: 40, attackHaste: 20 } }
     }
   },
   el: {
@@ -178,9 +191,11 @@ const IGNITION_EFFECTS = {
   },
   raihanna: {
     id: "raihanna", name: "Raihanna (4p · Burst & +300 EP/10s)", roleTag: "Burst + Batterie Self", category: "dps",
-    summary: "2p: +20% ATQ | 4p: 1er coup garanti +300% ATQ + Immunité CC 5s, puis +300 EP / 10s.",
+    summary: "2p: +20% ATQ (Âme 15: +40%) | 4p: 1er coup garanti +300% ATQ (Âme 30: +500% + +500% ATQ 5s) + Immunité CC 5s, puis +300 EP / 10s.",
     bonus2p: { attackRating: 0.20 },
-    bonus4p: { ccImmuneInitial: 5.0, firstHitBurst: { attackRatingBonus: 3.00, guaranteedHit: true }, periodicEnergy: { interval: 10.0, amount: 300 } }
+    soulBonus2p: { attackRating: 0.40 },
+    bonus4p: { ccImmuneInitial: 5.0, firstHitBurst: { attackRatingBonus: 3.00, guaranteedHit: true }, periodicEnergy: { interval: 10.0, amount: 300 } },
+    soulBonus4p: { ccImmuneInitial: 5.0, firstHitBurst: { attackRatingBonus: 5.00, guaranteedHit: true, postAtkBuff: { duration: 5.0, attackRating: 5.00 } }, periodicEnergy: { interval: 10.0, amount: 300 } }
   },
   abgrund: {
     id: "abgrund", name: "Abgrund (4p · Furtivité & Crit)", roleTag: "Assassin / Camouflage", category: "dps",

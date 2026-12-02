@@ -32,14 +32,16 @@
     }, boxStats, overrides || {});
   }
 
-  function hasRowAuraDuplicate(team, slotIdx, setKey, bossConfig) {
+  function hasRowAuraDuplicate(team, slotIdx, setKey, bossConfig, globalProg) {
     const ign = DB.IGNITION_SETS[setKey];
     if (!ign || !ign.uniqueAura) return false;
     const row = SIM.getSlotRow(slotIdx, bossConfig);
+    const soulLv = Number(globalProg?.iwSoulLevels?.[setKey] || 0);
+    const isAllAllies = Boolean(soulLv >= 30 && ign.soulBonus4p?.allAllies);
     for (let i = 0; i < team.length; i++) {
       if (i === slotIdx) continue;
-      if (ign.backRowOnly && row !== "BACK") return true;
-      if (team[i].set === setKey && (!ign.sameRowOnly || SIM.getSlotRow(i, bossConfig) === row)) return true;
+      if (!isAllAllies && ign.backRowOnly && row !== "BACK") return true;
+      if (team[i].set === setKey && (isAllAllies || !ign.sameRowOnly || SIM.getSlotRow(i, bossConfig) === row)) return true;
     }
     return false;
   }
@@ -49,8 +51,9 @@
     const isSup = char.role === "Support" || char.role === "Tank";
     const hasCc = Number(bossConfig?.bossSkills?.ccInterval || 0) > 0;
     const souls = globalProg?.iwSoulLevels || {};
+    const dorisAll = Number(souls.doris || 0) >= 30;
     const soulLeveled = Object.entries(souls)
-      .filter(([k, v]) => Number(v) >= 15 && (k !== "doris" || row === "BACK"))
+      .filter(([k, v]) => Number(v) >= 15 && (k !== "doris" || row === "BACK" || dorisAll))
       .sort((a, b) => Number(b[1]) - Number(a[1]))
       .map(([k]) => k);
     const base = [
@@ -58,9 +61,9 @@
       ...soulLeveled,
       ...(hasCc && isSup ? ["rafflesia"] : []),
       "raihanna", "asura", "mago", "sundance", "el",
-      "capelinel", "runda", ...(row === "BACK" ? ["doris"] : []), "idea", "bari", "rafflesia"
+      "capelinel", "runda", ...((row === "BACK" || dorisAll) ? ["doris"] : []), "idea", "bari", "rafflesia"
     ];
-    return [...new Set(base)].filter(s => DB.IGNITION_SETS[s] && !hasRowAuraDuplicate(team, slotIdx, s, bossConfig)).slice(0, 14);
+    return [...new Set(base)].filter(s => DB.IGNITION_SETS[s] && !hasRowAuraDuplicate(team, slotIdx, s, bossConfig, globalProg)).slice(0, 14);
   }
 
   function getEligibleCharacters(bossConfig, options, globalProg) {
